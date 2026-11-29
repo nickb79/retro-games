@@ -1,5 +1,30 @@
 # Lantern Heir
 
+## 1.3.0
+
+Duskreach is one continent. The coast is a hand-drawn outline: bays, inlets, a salt peninsula, a northern cape, and three offshore islands (a wooded isle to the west, the night isle, and a south rock). A mountain spine walls off the highlands, with one hook pass. A thorn hedge closes the northwest. A whiteout closes the snow cape. A river runs out of the spine to both seas, with open fords on the upper reach, a dew-lamp ford into the marsh, and the nail bridge into the desert. A ridge keeps the marsh off the sand, and a sandstorm sits in front of the pyramid. The night isle is a short shoal, not a causeway. Hills follow the ridges, forest sits in clumps along them, and the paths by the towns are about a dozen tiles and they bend. Saves from 1.2 used `lantern-heir-save-v2` and are ignored. The new record is `lantern-heir-save-v3`.
+
+The dungeons grew with the walk. Dewspring, the chapel, Ridge Nest, and Gull Wreck gained a floor. Mirefen, the crypt, and First Flame gained one. Tidevault, the pyramid, and Icehollow gained two. Nightspire gained two. Encounter rates on those floors are `0.056` to `0.065`.
+
+### Playtime model (1×, fast growth off)
+
+A step is still `180 ms`. The hours come from the longer dungeons and from fights. Distances are shortest paths from `LH.bfs` on the built maps. A normal fight is 19 lines at 18 characters, `14` characters per second, `0.85 s` hold, 10% extra on the text, and `5.5 s` of decision time over four rounds: `66.6 s`. Bosses use eight rounds: `126 s`. Expected steps between fights are `3 + 1/rate`.
+
+| Piece | Steps or fights | Hours at 1× |
+| --- | --- | --- |
+| Quest legs, gates opened in order | 1,257 | 0.06 |
+| Side trips (locket, lilies, fountains, pelts) | 280 | 0.01 |
+| Extra overworld, 45% of the quest legs, for the open plains | 566 | 0.03 |
+| Town interiors (11 towns, two visits, 60 tiles) | 1,320 | 0.07 |
+| Six deaths, the walk from the pyramid mouth back to Ashmarket | 348 | 0.02 |
+| Dungeons. Dewspring, Mirefen, and Ridge Nest in and out. The rest one way. ×1.12 for chests | 35,846 | 1.79 |
+| About 1,916 random fights |  | 35.5 |
+| 11 bosses |  | 0.4 |
+| Menus, shops, inns, story text |  | 3.0 |
+| **Total** | **39,617 steps** | **about 41** |
+
+Overworld rates are `0.05` to `0.062`, and `0.01` on the short paths. Non-boss experience is `0.78` of the 1.2 amounts, non-boss gold is `0.75`, and `xpToNext` is `round((12 * level^1.72 + 4 * level) * 1.55)`. A full clear, Ridge Nest and First Flame included, is about 155,800 XP against 155,370 to reach level 40. The main route without those two is about level 37.
+
 ## 1.2.0
 
 The overworld is a coast now. Regions are noisy landmasses with bays, a peninsula, a small island, lakes, and a marsh river. Mountain passes between them are single winding roads, not switchback ladders, and the edges are shore instead of a straight cut. Stormglass and the whiteout are wavy curtains. Town trees, building corners, and dungeon rooms step in so the interiors are less like boxes. Saves from 1.0 and 1.1 used `lantern-heir-save-v1` and are ignored. The new record is `lantern-heir-save-v2`.

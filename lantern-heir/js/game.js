@@ -3,7 +3,7 @@
   const LH = window.LH;
   const gfx = LH.gfx;
   const T = LH.T;
-  const SAVE_KEY = 'lantern-heir-save-v2';
+  const SAVE_KEY = 'lantern-heir-save-v3';
   const SET_KEY = 'lantern-heir-settings-v1';
   const VW = 192, VH = 224, TILE = 16;
 
@@ -80,7 +80,7 @@
   function freshState(heroName) {
     const st = LH.START;
     return {
-      v: 2,
+      v: 3,
       name: heroName,
       map: st.map,
       x: st.x,
@@ -101,8 +101,8 @@
       opened: {},
       found: { firstkeep: 1 },
       seen: '',
-      wx: 58,
-      wy: 329,
+      wx: LH.PLACES.castle[0],
+      wy: LH.PLACES.castle[1] + 1,
       playMs: 0,
       steps: 0,
       poison: false,
@@ -209,12 +209,12 @@
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const o = JSON.parse(raw);
-      return !!(o && o.v === 2);
+      return !!(o && o.v === 3);
     } catch (e) { return false; }
   }
   function loadGame() {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (!raw || raw.v !== 2) {
+    if (!raw || raw.v !== 3) {
       mode = 'title';
       say(['THAT SAVE IS FROM AN OLDER LAND.']);
       return;
@@ -1577,7 +1577,9 @@
     26: '#4a3058',
     27: '#2f7a44',
     28: '#a04020',
-    29: '#e2c888'
+    29: '#e2c888',
+    30: '#6d8448',
+    31: '#3d7a88'
   };
 
   function drawWorldMap() {
