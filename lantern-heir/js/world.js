@@ -1041,10 +1041,16 @@
       const x = n.x != null ? n.x : slot.ix;
       const y = n.y != null ? n.y : slot.iy;
       const face = n.slot === 'house' ? 'up' : n.slot === 'plaza' ? 'left' : 'down';
-      map.npcs.push({
+      const npc = {
         x, y, ref: n.ref, name: n.name, dir: face,
         sprite: n.sprite || SLOT_SPRITE[n.slot] || 'merchant'
-      });
+      };
+      if (n.slot === 'plaza') {
+        npc.pace = 2;
+        npc.homeX = x;
+        npc.homeY = y;
+      }
+      map.npcs.push(npc);
     });
     const shopKey = {
       millhaven: 'mill', reedmarket: 'reed', fairhollow: 'fair', stonehearth: 'stone',

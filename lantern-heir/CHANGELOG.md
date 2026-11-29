@@ -1,5 +1,11 @@
 # Lantern Heir
 
+## 1.7.1
+
+New Game and Options on the title screen opened a menu the game never drew, so the lantern stayed put. With a save, New Game now asks "Start over? Your saved game will be erased". Yes erases the record and starts at the naming screen. No leaves the save. Options opens from the title and from the field menu. Speed, fast growth, and sound each change with left, right, or A, and B closes the page.
+
+The heir is the shorter chibi sheet, the same size as the townsfolk. His left-facing walk is the right-facing stride turned around. Each step puts the feet apart, swings the cloak, and sits one pixel higher than the stand. Holding a direction plays step, stand, step, stand at 9 frames a second, and letting go returns to the stand. Townsfolk out in the square use that same beat while they pace. The key is still `lantern-heir-save-v3`.
+
 ## 1.7.0
 
 The heir, the townsfolk, and the bestiary are taken from painted sheets instead of being drawn in code. The heir walks in four directions. Townsfolk have a front and a back, and a left turn is the front flipped. Each foe uses one of sixteen creatures, recolored for its family, and a boss is the larger sheet. The maps, the step, and the save are unchanged. The key is still `lantern-heir-save-v3`.

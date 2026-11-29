@@ -8,12 +8,14 @@ cropped, scaled with Lanczos into a fixed cell, quantized to a short
 palette, and snapped to hard alpha. A dark outline is put back only where
 the outer pixel went light.
 
-Hero cells are a 4 by 3 grid: rows down, left, right, up; columns
-left step, stand, right step. The stand in the left, right, and up rows
-is a copy of the front view, so those three stands are rebuilt from the
-two walk frames of that row. NPC backs are edited from the front sprite:
-the face is covered with the hair, hood, or helm color. Monsters are
-written at 64 and again at 96 for bosses.
+The hero sheet is the chibi one: rows down, left, right, up, and columns
+step, stand, step. The left row's steps are almost the stand, so that
+row is a mirror of the right row, which has a real stride. After the
+scale, each step is edited so the feet are apart and alternate, the
+cloak swings a pixel or two, and the whole figure sits one pixel higher
+than the stand. NPC backs are edited from the front sprite: the face is
+covered with the hair, hood, or helm color. Monsters are written at 64
+and again at 96 for bosses.
 
     python3 tools/slice_sprites.py
     python3 tools/slice_sprites.py --preview /tmp/sprite-preview
@@ -447,26 +449,186 @@ def sheet(frames, cols, cell):
     return image
 
 
+BOOT = (124, 72, 34, 255)
+BOOT_DK = (78, 40, 16, 255)
+
+
+def hero_scale(keyed):
+    """One scale for every facing, with room for a 1px step bob."""
+    walks = []
+    for r in (0, 2, 3):
+        for c in range(3):
+            walks.append(keyed[r * 3 + c])
+    sizes = [crop_sprite(k).size for k in walks]
+    limit = CHAR - 4
+    return min(limit / max(s[0] for s in sizes), limit / max(s[1] for s in sizes))
+
+
+def bob_sprite(im):
+    """Sit the step frame one pixel higher than the stand."""
+    w, h = im.size
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    src = im.load()
+    dst = out.load()
+    for y in range(h):
+        for x in range(w):
+            if src[x, y][3] and y > 0:
+                dst[x, y - 1] = src[x, y]
+    return out
+
+
+def is_cape(p):
+    r, g, b, a = p
+    return a == 255 and r < 90 and g > 40 and b > 40 and g > r and abs(g - b) < 40
+
+
+def swing_cape(im, dx):
+    """Nudge the trailing edge of the cloak. dx is -1 or +1."""
+    if not dx:
+        return im
+    w, h = im.size
+    px = im.load()
+    cape = {(x, y) for y in range(h) for x in range(w) if is_cape(px[x, y])}
+    if not cape:
+        return im
+    sign = -1 if dx < 0 else 1
+    edge = []
+    for x, y in cape:
+        if (x + sign, y) not in cape:
+            edge.append((x, y, px[x, y]))
+    for x, y, _p in edge:
+        px[x, y] = (0, 0, 0, 0)
+    for x, y, p in edge:
+        nx = x + dx
+        if 0 <= nx < w and px[nx, y][3] == 0:
+            px[nx, y] = p
+    return im
+
+
+def clear_rows(im, y0):
+    px = im.load()
+    w, h = im.size
+    for y in range(y0, h):
+        for x in range(w):
+            px[x, y] = (0, 0, 0, 0)
+
+
+def paint_boot(px, x, sole):
+    """A three-pixel boot. x is the left of the leather, sole is the bottom row."""
+    w, h = 32, 32
+    dark, boot, edge = BOOT_DK, BOOT, OUTLINE
+    for i in range(3):
+        if 0 <= x + i < w and 0 <= sole < h:
+            px[x + i, sole] = dark
+        if 0 <= x + i < w and 0 <= sole - 1 < h:
+            px[x + i, sole - 1] = boot
+    for yy in (sole, sole - 1):
+        for xx in (x - 1, x + 3):
+            if 0 <= xx < w and 0 <= yy < h and px[xx, yy][3] == 0:
+                px[xx, yy] = edge
+    if 0 <= sole - 2 < h:
+        for i in range(3):
+            if 0 <= x + i < w and px[x + i, sole - 2][3] == 0:
+                px[x + i, sole - 2] = edge
+
+
+def paint_shin(px, x, y0, y1):
+    w = 32
+    for y in range(y0, y1):
+        for dx, col in ((-1, OUTLINE), (0, BOOT_DK), (1, BOOT), (2, OUTLINE)):
+            xx = x + dx
+            if 0 <= xx < w and px[xx, y][3] == 0:
+                px[xx, y] = col
+
+
+def plant_front(im, lead):
+    """Front or back. lead -1 steps the left foot out, +1 the right foot."""
+    clear_rows(im, 28)
+    px = im.load()
+    if lead == 0:
+        paint_boot(px, 11, 30)
+        paint_boot(px, 17, 30)
+        paint_shin(px, 12, 27, 29)
+        paint_shin(px, 17, 27, 29)
+        return im
+    if lead < 0:
+        paint_boot(px, 7, 30)
+        paint_boot(px, 18, 30)
+        paint_shin(px, 8, 27, 29)
+        paint_shin(px, 17, 27, 29)
+        swing_cape(im, -1)
+    else:
+        paint_boot(px, 11, 30)
+        paint_boot(px, 20, 30)
+        paint_shin(px, 12, 27, 29)
+        paint_shin(px, 19, 27, 29)
+        swing_cape(im, 1)
+    return im
+
+
+def plant_side(im, lead):
+    """Right-facing. lead +1 kicks the far foot forward, -1 the other stride."""
+    clear_rows(im, 27)
+    px = im.load()
+    if lead == 0:
+        paint_boot(px, 13, 30)
+        paint_shin(px, 14, 26, 29)
+        return im
+    if lead > 0:
+        paint_boot(px, 10, 30)
+        paint_boot(px, 19, 30)
+        paint_shin(px, 11, 26, 29)
+        paint_shin(px, 18, 25, 29)
+        swing_cape(im, -2)
+    else:
+        paint_boot(px, 8, 30)
+        paint_boot(px, 16, 30)
+        paint_shin(px, 9, 26, 29)
+        paint_shin(px, 15, 26, 29)
+        swing_cape(im, -1)
+    return im
+
+
+def tune_row(row, facing):
+    """Step, stand, step. Steps differ from the stand, then bob up a pixel."""
+    out = [frame.copy() for frame in row]
+    if facing == "right":
+        plant_side(out[1], 0)
+        plant_side(out[0], -1)
+        plant_side(out[2], 1)
+    else:
+        plant_front(out[1], 0)
+        plant_front(out[0], -1)
+        plant_front(out[2], 1)
+    out[0] = bob_sprite(out[0])
+    out[2] = bob_sprite(out[2])
+    return [add_outline(close_holes_im(frame)) for frame in out]
+
+
+def close_holes_im(im):
+    close_holes(im)
+    return im
+
+
+def mirror_frame(im):
+    return im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+
+
 def hero_frames(raw_cells):
     keyed = [key_image(c, sample_bg_of_cell(c)) for c in raw_cells]
-    # One scale for the whole cycle, taken from the real walk frames.
-    walks = []
-    for r in range(4):
-        walks.append(keyed[r * 3])
-        walks.append(keyed[r * 3 + 2])
-    sizes = [crop_sprite(k).size for k in walks]
-    limit = CHAR - 2
-    scale = min(limit / max(s[0] for s in sizes), limit / max(s[1] for s in sizes))
-    frames = []
+    scale = hero_scale(keyed)
+    rows = {}
     for r, name in enumerate(HERO_ROWS):
-        row = []
-        for c in range(3):
-            row.append(fit(keyed[r * 3 + c], CHAR, scale))
-        # The sheet's left, right, and up stands are the front pose pasted in.
-        # Rebuild each stand from that row's two real walk frames.
-        if name != "down":
-            row[1] = derive_stand(row[0], row[2])
-        frames.extend(row)
+        rows[name] = [fit(keyed[r * 3 + c], CHAR, scale) for c in range(3)]
+    # The right row is the one with a real stride. The left row is that
+    # stride turned around, so he faces the way he walks.
+    rows["right"] = tune_row(rows["right"], "right")
+    rows["left"] = [mirror_frame(frame) for frame in rows["right"]]
+    rows["down"] = tune_row(rows["down"], "down")
+    rows["up"] = tune_row(rows["up"], "up")
+    frames = []
+    for name in HERO_ROWS:
+        frames.extend(rows[name])
     return frames
 
 
@@ -485,7 +647,7 @@ def load_sheet(name):
 
 
 def build():
-    hero_im = load_sheet("hero-sheet.jpg")
+    hero_im = load_sheet("hero-sheet-chibi.jpg")
     hero_bg = sample_bg(hero_im)
     hero = cells(hero_im, 3, 4)
     # key_image inside hero_frames samples per cell; pass the sheet bg by painting

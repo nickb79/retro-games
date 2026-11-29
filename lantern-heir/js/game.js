@@ -26,6 +26,7 @@
   let box = { active: false, lines: [], i: 0, shown: 0, ready: false, onDone: null };
   let moveT = 0;
   let hop = 0;
+  let walkT = 0;
   let step = null;
   let bumped = null;
   let encCd = 0;
@@ -207,6 +208,9 @@
     if (!state) return;
     if (seenBits) state.seen = packSeen();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
+  function eraseSave() {
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
   }
   function hasSave() {
     try {
@@ -746,7 +750,7 @@
     return [
       { id: 'speed', label: 'SPEED ' + settings.speed + 'X' },
       { id: 'fast', label: 'FAST GROWTH ' + (settings.fast ? 'ON' : 'OFF') },
-      { id: 'mute', label: 'MUTE ' + (settings.mute ? 'ON' : 'OFF') },
+      { id: 'mute', label: 'SOUND ' + (settings.mute ? 'OFF' : 'ON') },
       { id: 'close', label: 'CLOSE' }
     ];
   }
@@ -1300,14 +1304,27 @@
     }
   }
 
+  function heroMoving() {
+    const d = dirHeld();
+    return mode === 'explore' && !box.active && !!d && bumped !== d;
+  }
+
+  function walkFrame(t) {
+    const beat = Math.floor((t || 0) * LH.BALANCE.walkFps) % 4;
+    if (beat === 0) return 0;
+    if (beat === 2) return 2;
+    return 1;
+  }
+
   function heroPixel() {
-    if (!state) return { x: 0, y: 0, frame: 1 };
-    if (!step) return { x: state.x * TILE, y: state.y * TILE, frame: 1 };
+    const frame = heroMoving() ? walkFrame(walkT) : 1;
+    if (!state) return { x: 0, y: 0, frame: frame };
+    if (!step) return { x: state.x * TILE, y: state.y * TILE, frame: frame };
     const u = Math.max(0, Math.min(1, step.t / step.dur));
     return {
       x: step.x0 * TILE + Math.round((step.x1 - step.x0) * TILE * u),
       y: step.y0 * TILE + Math.round((step.y1 - step.y0) * TILE * u),
-      frame: u < 0.5 ? 0 : 2
+      frame: frame
     };
   }
 
@@ -1346,6 +1363,7 @@
         if (hasSave()) {
           menu = {
             kind: 'choice',
+            prompt: 'Start over? Your saved game will be erased',
             items: [{ id: 'yes', label: 'YES' }, { id: 'no', label: 'NO' }],
             cursor: 1,
             yes: { overwrite: true }
@@ -1413,9 +1431,10 @@
       const rows = optionRows();
       moveCursor(rows.length, edge, dt);
       const id = rows[menu.cursor].id;
-      if (id === 'speed' && (edge.left || edge.right || edge.a)) cycleSpeed(edge.left ? -1 : 1);
-      if (edge.a && id === 'fast') { settings.fast = !settings.fast; saveSettings(); LH.audio.sfx('menu'); }
-      if (edge.a && id === 'mute') { settings.mute = !settings.mute; saveSettings(); }
+      const nudge = edge.left || edge.right || edge.a;
+      if (id === 'speed' && nudge) cycleSpeed(edge.left ? -1 : 1);
+      if (nudge && id === 'fast') { settings.fast = !settings.fast; saveSettings(); LH.audio.sfx('menu'); }
+      if (nudge && id === 'mute') { settings.mute = !settings.mute; saveSettings(); LH.audio.sfx('menu'); }
       if ((edge.a && id === 'close') || edge.b) {
         if (menu.back === 'title') { mode = 'title'; menu = null; }
         else { openFieldMenu(); }
@@ -1431,7 +1450,15 @@
       }
       if (edge.a && menu.items[menu.cursor].id === 'yes') {
         const yes = menu.yes;
-        if (yes.overwrite) { mode = 'name'; name = 'ALDER'; nameRow = 3; nameCol = 6; menu = null; return; }
+        if (yes.overwrite) {
+          eraseSave();
+          mode = 'name';
+          name = 'ALDER';
+          nameRow = 3;
+          nameCol = 6;
+          menu = null;
+          return;
+        }
         if (yes.equip) { equipId(yes.equip); mode = 'explore'; menu = null; say(['EQUIPPED.']); return; }
         doYes(yes);
       }
@@ -1585,14 +1612,66 @@
     if (state && mode !== 'title' && mode !== 'name') state.playMs = (state.playMs || 0) + dt * 1000;
     if (box.active) {
       updateBox(dt, edge.a || edge.b);
+      walkT = 0;
       return;
     }
     if (mode === 'title') updateTitle(edge);
     else if (mode === 'name') updateName(edge);
     else if (mode === 'menu') updateMenu(edge, dt);
     else if (mode === 'battle') updateBattle(edge);
-    else if (mode === 'explore') updateExplore(dt, edge);
-    else if (mode === 'map') updateWorldMap(edge, dt);
+    else if (mode === 'explore') {
+      updateExplore(dt, edge);
+      updateNpcs(dt);
+    } else if (mode === 'map') updateWorldMap(edge, dt);
+    if (heroMoving()) walkT += dt * spd();
+    else walkT = 0;
+  }
+
+  function oppositeDir(dir) {
+    if (dir === 'left') return 'right';
+    if (dir === 'right') return 'left';
+    if (dir === 'up') return 'down';
+    return 'up';
+  }
+
+  function npcBlocked(n, x, y) {
+    if (!map || x < 0 || y < 0 || x >= map.w || y >= map.h) return true;
+    if (!LH.passable(map.tiles[y * map.w + x], state)) return true;
+    if ((map.blocks || []).some(b => b.x === x && b.y === y && !state.flags[b.flag])) return true;
+    if (map.npcs.some(o => o !== n && o.x === x && o.y === y)) return true;
+    if (map.chests.some(c => c.x === x && c.y === y)) return true;
+    if (map.signs.some(s => s.x === x && s.y === y)) return true;
+    if (state && state.x === x && state.y === y) return true;
+    return false;
+  }
+
+  function npcTryStep(n, dir, dur) {
+    const nx = dir === 'left' ? n.x - 1 : dir === 'right' ? n.x + 1 : n.x;
+    const ny = dir === 'up' ? n.y - 1 : dir === 'down' ? n.y + 1 : n.y;
+    if (Math.abs(nx - n.homeX) + Math.abs(ny - n.homeY) > n.pace) return false;
+    if (npcBlocked(n, nx, ny)) return false;
+    n.dir = dir;
+    n.stride = { x0: n.x, y0: n.y, x1: nx, y1: ny, t: 0, dur: dur };
+    n.x = nx;
+    n.y = ny;
+    return true;
+  }
+
+  function updateNpcs(dt) {
+    if (!map) return;
+    const dur = (LH.BALANCE.stepMs / 1000) / spd();
+    map.npcs.forEach(n => {
+      if (!n.pace) return;
+      if (n.stride) {
+        n.stride.t += dt;
+        n.walkT = (n.walkT || 0) + dt * spd();
+        if (n.stride.t >= n.stride.dur) n.stride = null;
+        return;
+      }
+      if (npcTryStep(n, n.dir, dur) || npcTryStep(n, oppositeDir(n.dir), dur)) {
+        n.walkT = (n.walkT || 0) + dt * spd();
+      } else n.walkT = 0;
+    });
   }
 
   const MAP_S = 2, MAP_OX = 0, MAP_OY = 16, MAP_TW = 96, MAP_TH = 104;
@@ -1818,7 +1897,6 @@
     });
     const ents = map.npcs.map(n => ({ y: n.y, n })).concat([{ y: hp.y / TILE, hero: true }]);
     ents.sort((a, b) => a.y - b.y);
-    const npcFrame = (anim * 2) | 0;
     ents.forEach(e => {
       if (e.hero) {
         gfx.drawHero(ctx, state.dir, hp.x - camX, hp.y - camY, hp.frame);
@@ -1826,7 +1904,17 @@
         let variant = e.n.x * 5 + e.n.y;
         const ref = e.n.ref || '';
         for (let i = 0; i < ref.length; i++) variant = (variant + ref.charCodeAt(i) * 13) | 0;
-        gfx.drawNpc(ctx, e.n.sprite, e.n.x * TILE - camX, e.n.y * TILE - camY, e.n.dir || 'down', npcFrame % 2, variant);
+        let nx = e.n.x * TILE;
+        let ny = e.n.y * TILE;
+        let bob = 0;
+        if (e.n.stride) {
+          const u = Math.max(0, Math.min(1, e.n.stride.t / e.n.stride.dur));
+          nx = e.n.stride.x0 * TILE + Math.round((e.n.stride.x1 - e.n.stride.x0) * TILE * u);
+          ny = e.n.stride.y0 * TILE + Math.round((e.n.stride.y1 - e.n.stride.y0) * TILE * u);
+          const beat = Math.floor((e.n.walkT || 0) * LH.BALANCE.walkFps) % 4;
+          bob = beat === 0 || beat === 2 ? 1 : 0;
+        }
+        gfx.drawNpc(ctx, e.n.sprite, nx - camX, ny - camY, e.n.dir || 'down', bob, variant);
       }
     });
   }
@@ -1868,8 +1956,8 @@
     return menu.items || [];
   }
 
-  function drawMenuBox(title, rows, cursor) {
-    gfx.frameRect(ctx, 16, 36, 160, 150);
+  function drawMenuBox(title, rows, cursor, height) {
+    gfx.frameRect(ctx, 16, 36, 160, height || 150);
     if (title) gfx.drawText(ctx, title, 24, 42, '#f2d36a', 1);
     const start = Math.max(0, cursor - 6);
     rows.slice(start, start + 7).forEach((r, i) => {
@@ -1945,11 +2033,28 @@
       });
       return;
     }
-    const title = menu.kind === 'options' ? 'OPTIONS' : menu.kind === 'choice' ? 'CHOOSE' : '';
-    drawMenuBox(title, menuItemsNow(), menu.cursor || 0);
-    if (menu.kind === 'options') {
-      gfx.drawText(ctx, 'ARROWS Z X', 24, 160, '#a89880', 1);
+    if (menu.kind === 'choice' && menu.prompt) {
+      drawPrompt(menu.prompt);
+      return;
     }
+    const title = menu.kind === 'options' ? 'OPTIONS' : menu.kind === 'choice' ? 'CHOOSE' : '';
+    drawMenuBox(title, menuItemsNow(), menu.cursor || 0, menu.kind === 'options' ? 176 : 150);
+    if (menu.kind === 'options') {
+      gfx.drawText(ctx, 'A CHANGE  B CLOSE', 24, 186, '#a89880', 1);
+    }
+  }
+
+  function drawPrompt(text) {
+    const lines = wrap(text);
+    const rows = menu.items || [];
+    const h = 22 + lines.length * 12 + rows.length * 16;
+    gfx.frameRect(ctx, 8, 128, 176, h);
+    lines.forEach((l, i) => gfx.drawText(ctx, l, 16, 136 + i * 12, '#f4e6c8', 1));
+    const y0 = 136 + lines.length * 12 + 8;
+    rows.forEach((r, i) => {
+      const on = i === (menu.cursor || 0);
+      gfx.drawText(ctx, (on ? '> ' : '  ') + r.label, 16, y0 + i * 14, on ? '#f2d36a' : '#f4e6c8', 1);
+    });
   }
 
   function statusLines() {
@@ -2083,6 +2188,7 @@
       beginUi();
       if (mode === 'map') drawWorldMap();
       else if (mode === 'title') drawTitle();
+      else if (mode === 'menu') { drawTitle(); drawMenu(); }
       else if (mode === 'name') drawName();
       else if (mode === 'battle') {
         drawBattle();
@@ -2112,7 +2218,7 @@
       const hp = heroPixel();
       root.dataset.offx = String(hp.x - state.x * TILE);
       root.dataset.offy = String(hp.y - state.y * TILE);
-      root.dataset.walking = step ? '1' : '0';
+      root.dataset.walking = heroMoving() || step ? '1' : '0';
     } else {
       root.dataset.offx = '0';
       root.dataset.offy = '0';
@@ -2124,6 +2230,10 @@
     root.dataset.boxi = String(box.i);
     root.dataset.boxn = String(box.lines.length);
     root.dataset.speed = String(settings.speed);
+    root.dataset.fast = settings.fast ? '1' : '0';
+    root.dataset.mute = settings.mute ? '1' : '0';
+    root.dataset.menu = mode === 'menu' && menu ? menu.kind : '';
+    root.dataset.prompt = mode === 'menu' && menu && menu.prompt ? '1' : '0';
     if (state) {
       root.dataset.map = state.map || '';
       root.dataset.x = String(state.x);
