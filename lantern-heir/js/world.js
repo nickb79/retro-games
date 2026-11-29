@@ -996,7 +996,7 @@
   }
 
   const SLOT_SPRITE = {
-    shop: 'merchant', inn: 'merchant', house: 'elder', plaza: 'merchant',
+    shop: 'merchant', inn: 'innkeeper', house: 'man', plaza: 'woman',
     guard: 'guard', child: 'child', priest: 'priest', captain: 'captain',
     tailor: 'tailor', miner: 'miner', hermit: 'hermit', keeper: 'keeper'
   };
@@ -1094,7 +1094,7 @@
       { x: 14, y: 4, ref: 'queen', name: 'MAELIS', sprite: 'queen' },
       { x: 6, y: 4, ref: 'scholar', name: 'SCHOLAR IVE', sprite: 'elder' },
       { x: 22, y: 4, ref: 'otis', name: 'OTIS', sprite: 'priest' },
-      { x: 6, y: 14, ref: 'steward', name: 'STEWARD CAL', sprite: 'elder' },
+      { x: 6, y: 14, ref: 'steward', name: 'STEWARD CAL', sprite: 'man' },
       { x: 20, y: 16, ref: 'bren', name: 'BREN', sprite: 'guard' }
     );
     for (let y = 10; y < h - 3; y++) {
@@ -1318,20 +1318,20 @@
       { slot: 'shop', ref: 'mira', name: 'MIRA' },
       { slot: 'inn', ref: 'hob', name: 'HOB' },
       { slot: 'plaza', ref: 'child', name: 'PIP', sprite: 'child' },
-      { slot: 'house', ref: 'elderMill', name: 'NESS' }
+      { slot: 'house', ref: 'elderMill', name: 'NESS', sprite: 'woman' }
     ], chests: [{ id: 'mill-leaf', x: 30, y: 20, item: 'mendleaf', qty: 2 }] },
     { id: 'reedmarket', name: 'REEDMARKET', door: LH.PLACES.reedmarket, npcs: [
       { slot: 'shop', ref: 'reedShop', name: 'VENDOR' },
       { slot: 'inn', ref: 'reedInn', name: 'HOST' },
       { slot: 'plaza', ref: 'healer', name: 'HEALER SENNA', sprite: 'priest' },
       { slot: 'house', ref: 'carpenter', name: 'CARPENTER DODD' },
-      { slot: 'plaza', ref: 'fisher', name: 'FISHER', x: 28, y: 22, sprite: 'merchant' }
+      { slot: 'plaza', ref: 'fisher', name: 'FISHER', x: 28, y: 22, sprite: 'man' }
     ] },
     { id: 'fairhollow', name: 'FAIRHOLLOW', door: LH.PLACES.fairhollow, npcs: [
       { slot: 'shop', ref: 'fairShop', name: 'MERCHANT' },
       { slot: 'inn', ref: 'fairInn', name: 'HOST' },
       { slot: 'house', ref: 'priest', name: 'PRIEST ELUN', sprite: 'priest' },
-      { slot: 'plaza', ref: 'bard', name: 'BARD LUTE', x: 24, y: 20, sprite: 'merchant' },
+      { slot: 'plaza', ref: 'bard', name: 'BARD LUTE', x: 24, y: 20, sprite: 'bard' },
       { slot: 'plaza', ref: 'fairGuard', name: 'GUARD', x: 28, y: 16, sprite: 'guard' }
     ] },
     { id: 'stonehearth', name: 'STONEHEARTH', door: LH.PLACES.stonehearth, npcs: [
@@ -1343,20 +1343,20 @@
       { slot: 'shop', ref: 'saltShop', name: 'CHANDLER' },
       { slot: 'inn', ref: 'saltInn', name: 'HOST' },
       { slot: 'house', ref: 'captain', name: 'CAPTAIN RYE', sprite: 'captain' },
-      { slot: 'plaza', ref: 'dockhand', name: 'DOCKHAND', x: 30, y: 16, sprite: 'merchant' },
-      { slot: 'plaza', ref: 'sailor', name: 'SAILOR', x: 10, y: 22, sprite: 'merchant' }
+      { slot: 'plaza', ref: 'dockhand', name: 'DOCKHAND', x: 30, y: 16, sprite: 'man' },
+      { slot: 'plaza', ref: 'sailor', name: 'SAILOR', x: 10, y: 22, sprite: 'man' }
     ] },
     { id: 'ashmarket', name: 'ASHMARKET', door: LH.PLACES.ashmarket, npcs: [
       { slot: 'shop', ref: 'ashShop', name: 'GLASSWRIGHT' },
       { slot: 'inn', ref: 'ashInn', name: 'HOST' },
-      { slot: 'house', ref: 'ashElder', name: 'ELDER SABLE' },
-      { slot: 'plaza', ref: 'glazier', name: 'GLAZIER', x: 28, y: 20 }
+      { slot: 'house', ref: 'ashElder', name: 'ELDER SABLE', sprite: 'elder' },
+      { slot: 'plaza', ref: 'glazier', name: 'GLAZIER', x: 28, y: 20, sprite: 'woman' }
     ] },
     { id: 'whitehearth', name: 'WHITEHEARTH', door: LH.PLACES.whitehearth, npcs: [
       { slot: 'shop', ref: 'whiteShop', name: 'SMITH' },
       { slot: 'inn', ref: 'whiteInn', name: 'HOST' },
       { slot: 'house', ref: 'tailor', name: 'TAILOR NIA', sprite: 'tailor' },
-      { slot: 'plaza', ref: 'hunter', name: 'HUNTER', x: 26, y: 20 }
+      { slot: 'plaza', ref: 'hunter', name: 'HUNTER', x: 26, y: 20, sprite: 'man' }
     ] },
     { id: 'thornrest', name: 'THORNREST', door: LH.PLACES.thornrest, npcs: [
       { slot: 'shop', ref: 'thornShop', name: 'WARDEN' },

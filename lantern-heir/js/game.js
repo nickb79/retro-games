@@ -856,6 +856,7 @@
     let dmg = phys(state.atk + (battle.haste ? 2 : 0), battle.def);
     if (battle.ward > 0) { /* ward is defensive */ }
     battle.hp -= dmg;
+    battle.flash = 0.16;
     LH.audio.sfx('hit');
     const lines = [state.name + ' ATTACKS!', battle.name + ' TAKES ' + dmg + '.'];
     if (battle.hp <= 0) say(lines, () => winBattle());
@@ -879,6 +880,7 @@
       const mod = elemMod(sp.elem);
       let dmg = Math.max(1, Math.round((sp.power + state.wis * 0.85 - battle.res * 0.45) * mod * (0.9 + Math.random() * 0.2)));
       battle.hp -= dmg;
+      battle.flash = 0.16;
       LH.audio.sfx('spell');
       const note = mod > 1.2 ? ' IT BITES DEEP.' : mod < 0.8 ? ' THE BLOW FADES.' : '';
       const lines = [state.name + ' CASTS ' + sp.name + '!', battle.name + ' TAKES ' + dmg + '.' + note];
@@ -954,6 +956,7 @@
     if (battle.poisonOn) {
       const d = Math.max(1, Math.round(battle.maxHp * 0.05));
       battle.hp -= d;
+      battle.flash = 0.12;
       lines.push('POISON WORRIES ' + battle.name + ' FOR ' + d + '.');
       if (battle.hp <= 0) { say(lines, () => winBattle()); return; }
     }
@@ -1484,6 +1487,7 @@
 
   function update(dt, edge) {
     anim += dt;
+    if (battle && battle.flash > 0) battle.flash = Math.max(0, battle.flash - dt);
     if (step) {
       step.t += dt;
       if (step.t >= step.dur) step = null;
@@ -1696,7 +1700,10 @@
       if (e.hero) {
         gfx.drawHero(ctx, state.dir, hp.x - camX, hp.y - camY, hp.frame);
       } else if (!dark || Math.abs(e.n.x - state.x) + Math.abs(e.n.y - state.y) <= 3) {
-        gfx.drawNpc(ctx, e.n.sprite, e.n.x * TILE - camX, e.n.y * TILE - camY, e.n.dir || 'down', npcFrame % 2);
+        let variant = e.n.x * 5 + e.n.y;
+        const ref = e.n.ref || '';
+        for (let i = 0; i < ref.length; i++) variant = (variant + ref.charCodeAt(i) * 13) | 0;
+        gfx.drawNpc(ctx, e.n.sprite, e.n.x * TILE - camX, e.n.y * TILE - camY, e.n.dir || 'down', npcFrame % 2, variant);
       }
     });
   }
@@ -1836,10 +1843,13 @@
     ctx.fillRect(0, 0, VW, VH);
     ctx.fillStyle = '#241c30';
     ctx.fillRect(0, 96, VW, 40);
-    const mon = {
-      name: battle.name, hue: battle.hue, kind: battle.kind
-    };
-    gfx.drawMonster(ctx, mon, 72, 18, ((anim * 2) | 0) % 2 === 0);
+    gfx.drawMonster(ctx, {
+      id: battle.id, name: battle.name, hue: battle.hue, kind: battle.kind, boss: battle.boss
+    }, 72, 18, {
+      bob: ((anim * 1.5) | 0) % 2 === 1,
+      blink: (anim % 4.2) > 3.85,
+      flash: battle.flash > 0
+    });
     gfx.drawText(ctx, battle.name, 8, 78, '#f4e6c8', 1);
     const ratio = Math.max(0, battle.hp / battle.maxHp);
     ctx.fillStyle = '#2a2030';

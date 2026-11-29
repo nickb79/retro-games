@@ -1,5 +1,9 @@
 # Lantern Heir
 
+## 1.4.0
+
+The hero, the townspeople, and the bestiary are redrawn. The heir is a 16×24 sprite with a cape, a lantern, and a sword, in four directions and two walk frames, with an outline and separate highlight, base, and shadow tones. Villagers, children, elders, guards, merchants, innkeepers, priests, the queen, and the other trades each have their own silhouette, and towns vary hair and cloth so two people of one trade are not the same colors. Battle sprites are larger, outlined, and shaded. Regular foes sit around 32×32 to 48×48. Bosses are bigger. They bob, blink, and flash white when struck. The map, the rules, and the save record are unchanged: the key is still `lantern-heir-save-v3`.
+
 ## 1.3.0
 
 Duskreach is one continent. The coast is a hand-drawn outline: bays, inlets, a salt peninsula, a northern cape, and three offshore islands (a wooded isle to the west, the night isle, and a south rock). A mountain spine walls off the highlands, with one hook pass. A thorn hedge closes the northwest. A whiteout closes the snow cape. A river runs out of the spine to both seas, with open fords on the upper reach, a dew-lamp ford into the marsh, and the nail bridge into the desert. A ridge keeps the marsh off the sand, and a sandstorm sits in front of the pyramid. The night isle is a short shoal, not a causeway. Hills follow the ridges, forest sits in clumps along them, and the paths by the towns are about a dozen tiles and they bend. Saves from 1.2 used `lantern-heir-save-v2` and are ignored. The new record is `lantern-heir-save-v3`.
