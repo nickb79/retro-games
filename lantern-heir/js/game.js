@@ -30,6 +30,7 @@
   let toast = '';
   let toastT = 0;
   let fade = 0;
+  let chestFx = null;
   let repT = 0;
   let anim = 0;
   let lastTs = 0;
@@ -284,6 +285,7 @@
     box.shown = 0;
     box.ready = false;
     box.onDone = onDone || null;
+    box.holdJingle = LH.audio.jingling();
     box.active = true;
   }
 
@@ -300,6 +302,7 @@
       box.ready = true;
       box.wait = LH.BALANCE.msgHold / spd();
     }
+    if (box.holdJingle && LH.audio.jingling()) return;
     box.wait -= dt;
     if (advance || box.wait <= 0) {
       box.i++;
@@ -333,10 +336,11 @@
       revealAround(x, y);
     }
     if (!quiet) {
-      toast = map.name;
-      toastT = 1.5;
+      toast = map.floorLabel || map.name;
+      toastT = 1.6;
       LH.audio.music(map.music || 'field');
     }
+    ensureStanding();
     if (id === 'world' && !state.flags.tutorial) {
       state.flags.tutorial = true;
       saveGame();
@@ -344,6 +348,22 @@
       return;
     }
     saveGame();
+  }
+
+  function ensureStanding() {
+    if (!map || !state) return;
+    if (LH.walkable(map, state.x, state.y, state)) return;
+    const spot = map.stairsUp || map.enter;
+    if (spot && LH.walkable(map, spot.x, spot.y, state)) {
+      state.x = spot.x;
+      state.y = spot.y;
+      return;
+    }
+    for (let y = 0; y < map.h; y++) {
+      for (let x = 0; x < map.w; x++) {
+        if (LH.walkable(map, x, y, state)) { state.x = x; state.y = y; return; }
+      }
+    }
   }
 
   function blocked(x, y) {
@@ -400,6 +420,7 @@
     if (lily && !state.opened[lily.id]) {
       state.opened[lily.id] = true;
       state.items.lily = (state.items.lily || 0) + 1;
+      LH.audio.jingle('item');
       say(['YOU PICK A MARSH LILY.']);
       saveGame();
       return 'move';
@@ -407,6 +428,13 @@
     const trig = triggerAt(nx, ny);
     if (trig && !state.flags[trig.flag]) {
       startBattle(trig.boss);
+      return 'move';
+    }
+    const plate = (map.plates || []).find(p => p.x === state.x && p.y === state.y);
+    if (plate && !state.flags[plate.flag]) {
+      state.flags[plate.flag] = true;
+      say(['A SWITCH CLICKS.']);
+      saveGame();
       return 'move';
     }
     if (w) {
@@ -467,13 +495,43 @@
     LH.audio.sfx('cancel');
   }
 
+  function cloneCarry(s) {
+    return {
+      gold: s.gold,
+      items: Object.assign({}, s.items),
+      flags: Object.assign({}, s.flags),
+      weapon: s.weapon, armor: s.armor, shield: s.shield, accessory: s.accessory,
+      name: s.name, level: s.level
+    };
+  }
+
+  function gainedKeyOrItem(before, after) {
+    const keys = ['lampDew', 'lampStone', 'lampTide', 'lampEmber', 'lampFrost', 'hooks', 'lens', 'chapelKey', 'bell', 'ferry', 'bridgeFixed', 'cloak', 'nightPass'];
+    for (let i = 0; i < keys.length; i++) {
+      if (!before.flags[keys[i]] && after.flags[keys[i]]) return 'item';
+    }
+    const ids = Object.keys(after.items || {});
+    for (let i = 0; i < ids.length; i++) {
+      if ((after.items[ids[i]] || 0) > ((before.items || {})[ids[i]] || 0)) return 'item';
+    }
+    if ((after.gold || 0) > (before.gold || 0)) return 'gold';
+    return '';
+  }
+
   function talkNpc(npc) {
     const fn = LH.talkers[npc.ref];
     if (!fn) { say(['...']); return; }
     const res = fn(state);
     const goldBefore = state.gold;
+    let gift = '';
+    if (res.apply) {
+      const fake = cloneCarry(state);
+      try { res.apply(fake); gift = gainedKeyOrItem(state, fake); } catch (e) { gift = ''; }
+    }
+    if (gift === 'item') LH.audio.jingle('item');
     say(res.lines, () => {
       if (res.apply) res.apply(state);
+      if (gift === 'gold') LH.audio.sfx('buy');
       const delta = state.gold - goldBefore;
       if (settings.fast && delta > 0) gainGold(Math.floor(delta * (LH.BALANCE.fastGold - 1)));
       recompute();
@@ -488,7 +546,8 @@
     if (c.givesFlag) {
       state.opened[c.id] = true;
       state.flags[c.givesFlag] = true;
-      LH.audio.sfx('chest');
+      chestFx = { id: c.id, t: 0 };
+      LH.audio.jingle('item');
       say(['A KEY TURNS. THE WAY IS OPEN.']);
       saveGame();
       return;
@@ -505,7 +564,8 @@
     }
     state.opened[c.id] = true;
     if (c.gold) gainGold(c.gold);
-    LH.audio.sfx('chest');
+    chestFx = { id: c.id, t: 0 };
+    LH.audio.jingle('item');
     const bits = [];
     if (c.item) bits.push(LH.ITEMS[c.item].name);
     if (c.gold) bits.push(c.gold + ' GOLD');
@@ -607,6 +667,7 @@
     Object.keys(state.items).forEach(id => {
       const it = LH.ITEMS[id];
       if (!it || !it.price || state.items[id] <= 0) return;
+      if (it.slot === 'quest') return;
       if (state.weapon === id || state.armor === id || state.shield === id || state.accessory === id) return;
       list.push({ id, label: it.name, price: Math.floor(it.price / 2), qty: state.items[id], item: it });
     });
@@ -619,7 +680,7 @@
     if ((state.items[it.id] || 0) >= 20) { say(['YOUR PACK IS FULL.']); return; }
     state.gold -= it.price;
     state.items[it.id] = (state.items[it.id] || 0) + 1;
-    LH.audio.sfx('chest');
+    LH.audio.sfx('buy');
     saveGame();
     if (it.slot === 'weapon' || it.slot === 'armor' || it.slot === 'shield' || it.slot === 'accessory') {
       say(['BOUGHT ' + it.name + '.', 'EQUIP IT?'], () => openChoice({ equip: it.id }));
@@ -627,6 +688,8 @@
   }
 
   function sellItem(row) {
+    const it = LH.ITEMS[row.id];
+    if (!it || it.slot === 'quest' || !it.price) return;
     const have = state.items[row.id] || 0;
     if (have <= 0) return;
     state.items[row.id] = have - 1;
@@ -662,6 +725,7 @@
         { id: 'map', label: 'MAP' },
         { id: 'spell', label: 'SPELL' },
         { id: 'item', label: 'ITEM' },
+        { id: 'key', label: 'KEY' },
         { id: 'equip', label: 'EQUIP' },
         { id: 'options', label: 'OPTIONS' },
         { id: 'close', label: 'CLOSE' }
@@ -1012,21 +1076,29 @@
       lines.push('GAINED ' + xg + ' XP AND ' + gg + ' GOLD.');
     }
     gainGold(gold);
+    const beforeCarry = { items: Object.assign({}, state.items), flags: Object.assign({}, state.flags), gold: state.gold };
     if (battle.drop && Math.random() < battle.drop.p) {
       if (give(battle.drop.item, 1)) lines.push('FOUND ' + LH.ITEMS[battle.drop.item].name + '.');
     }
     state.flags['dead-' + battle.id] = true;
     if (proto.win) proto.win(state);
     if (WIN_LINES[battle.id]) lines.push(WIN_LINES[battle.id]);
+    const got = gainedKeyOrItem(beforeCarry, state);
+    if (got === 'item') LH.audio.jingle('item');
     const ups = grantXp(xp);
     ups.forEach(lv => {
       lines.push(state.name + ' REACHES LEVEL ' + lv + '!');
-      LH.SPELLS.filter(s => s.lv === lv).forEach(s => lines.push('LEARNED ' + s.name + '.'));
+      LH.audio.jingle('level');
+      LH.SPELLS.filter(s => s.lv === lv).forEach(s => {
+        lines.push('LEARNED ' + s.name + '.');
+        LH.audio.jingle('spell');
+      });
     });
     recompute();
     const bossId = battle.id;
+    const jingled = got === 'item' || ups.length > 0;
     say(lines, () => {
-      LH.audio.sfx(ups.length ? 'level' : 'victory');
+      if (!jingled) LH.audio.sfx('victory');
       if (bossId === 'sovereign') startEnding();
       else endBattle(true);
     });
@@ -1385,6 +1457,14 @@
           parent: menu,
           items: spells.map(s => ({ id: s.id, label: s.name + ' ' + s.mp + 'MP', spell: s })).concat([{ id: 'back', label: 'BACK' }])
         };
+      } else if (pick.id === 'key') {
+        const list = LH.keyItemList(state);
+        menu = {
+          kind: 'key',
+          cursor: 0,
+          parent: menu,
+          items: list.map(k => ({ id: k.id, label: k.name, desc: k.desc })).concat([{ id: 'back', label: 'BACK' }])
+        };
       } else if (pick.id === 'item') {
         const ids = usableItems(false);
         menu = {
@@ -1410,6 +1490,7 @@
       return;
     }
     if (pick.id === 'back') { menu = menu.parent || null; if (!menu) mode = 'explore'; return; }
+    if (menu.kind === 'key') return;
     if (menu.kind === 'spell' && pick.spell) {
       const sp = pick.spell;
       mode = 'explore';
@@ -1487,6 +1568,10 @@
 
   function update(dt, edge) {
     anim += dt;
+    if (chestFx) {
+      chestFx.t += dt * spd();
+      if (chestFx.t > 0.52) chestFx = null;
+    }
     if (battle && battle.flash > 0) battle.flash = Math.max(0, battle.flash - dt);
     if (step) {
       step.t += dt;
@@ -1638,6 +1723,8 @@
 
   function drawMap() {
     if (!map || !state) return;
+    gfx.theme = map.dungeon ? map.tileset : '';
+    gfx.depth = map.floor || 1;
     const hp = heroPixel();
     let camX = hp.x - (VW >> 1) + 8;
     let camY = hp.y - (VH >> 1) + 8;
@@ -1676,10 +1763,37 @@
     });
     map.chests.forEach(c => {
       drawObj(c.x, c.y, (px, py) => {
-        ctx.fillStyle = state.opened[c.id] ? '#5a4030' : '#a87830';
-        ctx.fillRect(px + 3, py + 6, 10, 7);
-        ctx.fillStyle = '#f2d36a';
-        ctx.fillRect(px + 3, py + 6, 10, 2);
+        let fr = state.opened[c.id] ? 2 : 0;
+        if (chestFx && chestFx.id === c.id) {
+          const u = chestFx.t / 0.52;
+          fr = u < 0.34 ? 0 : u < 0.67 ? 1 : 2;
+        }
+        const gleam = fr === 0 && (((anim * 2) + c.x * 3 + c.y) % 9) < 1;
+        gfx.drawChest(ctx, px, py, c.tier || LH.chestTier(c), fr, gleam);
+      });
+    });
+    (map.blocks || []).forEach(b => {
+      if (state.flags[b.flag]) return;
+      drawObj(b.x, b.y, (px, py) => {
+        ctx.fillStyle = '#d8dee8';
+        ctx.fillRect(px + 1, py + 3, 14, 2);
+        ctx.fillRect(px + 1, py + 10, 14, 2);
+        ctx.fillStyle = '#140c18';
+        ctx.fillRect(px + 2, py + 1, 2, 14);
+        ctx.fillRect(px + 7, py + 1, 2, 14);
+        ctx.fillRect(px + 12, py + 1, 2, 14);
+      });
+    });
+    (map.decor || []).forEach(d => {
+      if (d.kind !== 'torch') return;
+      if (dark && Math.abs(d.x - state.x) + Math.abs(d.y - state.y) > 3) return;
+      drawObj(d.x, d.y, (px, py) => {
+        ctx.fillStyle = '#6a4424';
+        ctx.fillRect(px + 7, py + 7, 2, 6);
+        ctx.fillStyle = ((anim * 8) | 0) % 2 ? '#ffd060' : '#ff8020';
+        ctx.fillRect(px + 6, py + 3, 4, 4);
+        ctx.fillStyle = '#fff4c8';
+        ctx.fillRect(px + 7, py + 4, 2, 2);
       });
     });
     map.signs.forEach(s => {
@@ -1717,6 +1831,7 @@
     gfx.drawText(ctx, 'MP' + state.mp, 52, 10, '#a8c8f0', 1);
     gfx.drawText(ctx, 'G' + state.gold, 100, 10, '#f2d36a', 1);
     if (state.poison) gfx.drawText(ctx, 'PSN', 150, 2, '#80c060', 1);
+    if (map && map.floorLabel) gfx.drawText(ctx, map.floorLabel, 158, 2, '#f2d36a', 1);
   }
 
   function drawBox() {
@@ -1786,6 +1901,24 @@
       });
       if (!rows.length) gfx.drawText(ctx, 'NOTHING', 14, 70, '#f4e6c8', 1);
       gfx.drawText(ctx, 'B CLOSE  L/R TAB', 14, 176, '#a89880', 1);
+      return;
+    }
+    if (menu.kind === 'key') {
+      gfx.frameRect(ctx, 8, 22, 176, 188);
+      gfx.drawText(ctx, 'KEY ITEMS', 16, 28, '#f2d36a', 1);
+      const rows = menu.items || [];
+      if (rows.length === 1) gfx.drawText(ctx, 'NONE YET', 16, 48, '#f4e6c8', 1);
+      const start = Math.max(0, menu.cursor - 4);
+      rows.slice(start, start + 6).forEach((r, i) => {
+        const on = start + i === menu.cursor;
+        gfx.drawText(ctx, (on ? '> ' : '  ') + r.label, 16, 44 + i * 12, on ? '#f2d36a' : '#f4e6c8', 1);
+      });
+      const cur = rows[menu.cursor];
+      if (cur && cur.desc) {
+        wrap(cur.desc).slice(0, 3).forEach((l, i) => {
+          gfx.drawText(ctx, l, 16, 150 + i * 10, '#c8b89a', 1);
+        });
+      }
       return;
     }
     if (menu.kind === 'equip' || menu.kind === 'item' || menu.kind === 'equip-pick') {
@@ -1954,6 +2087,9 @@
       root.dataset.offy = '0';
       root.dataset.walking = '0';
     }
+    root.dataset.floor = (map && map.floorLabel) || '';
+    root.dataset.dir = state ? (state.dir || '') : '';
+    root.dataset.jingle = LH.audio.jingling() ? (LH.audio.played[LH.audio.played.length - 1] || '1') : '';
     root.dataset.boxi = String(box.i);
     root.dataset.boxn = String(box.lines.length);
     root.dataset.speed = String(settings.speed);
