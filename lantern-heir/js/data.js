@@ -2,11 +2,12 @@
 (function (root) {
   const LH = root.LH = root.LH || {};
 
-  LH.VERSION = '1.7.0';
+  LH.VERSION = '1.7.1';
   LH.TITLE = 'LANTERN HEIR';
 
   LH.BALANCE = {
     stepMs: 180,
+    walkFps: 9,
     textCps: 14,
     msgHold: 0.85,
     animMs: 320,
