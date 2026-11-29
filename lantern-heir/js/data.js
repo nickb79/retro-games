@@ -2,11 +2,11 @@
 (function (root) {
   const LH = root.LH = root.LH || {};
 
-  LH.VERSION = '1.0.0';
+  LH.VERSION = '1.2.0';
   LH.TITLE = 'LANTERN HEIR';
 
   LH.BALANCE = {
-    stepMs: 1150,
+    stepMs: 180,
     textCps: 14,
     msgHold: 0.85,
     animMs: 320,
@@ -60,7 +60,8 @@
     CAVE: 25,
     CRACK: 26,
     FLOWER: 27,
-    LAVA: 28
+    LAVA: 28,
+    SHORE: 29
   };
 
   /* gate(state) => true if the tile can be walked. */
@@ -96,6 +97,7 @@
   terr(T.CRACK, { enc: W.crack });
   terr(T.FLOWER, { enc: W.flower });
   terr(T.LAVA, { solid: true });
+  terr(T.SHORE, { enc: 0.02 });
 
   LH.passable = function (terrain, state) {
     const t = LH.TERRAIN[terrain];
@@ -190,6 +192,7 @@
   addItem(item({ id: 'shard', name: 'EMBER SHARD', slot: 'quest', price: 0 }));
   addItem(item({ id: 'glass', name: 'BEETLE GLASS', slot: 'quest', price: 0 }));
   addItem(item({ id: 'songcrystal', name: 'SONG CRYSTAL', slot: 'quest', price: 0, unique: true }));
+  addItem(item({ id: 'chart', name: 'OLD CHART', slot: 'quest', price: 0, unique: true }));
 
   LH.SHOPS = {
     keep: { name: 'CHAPEL STORES', items: ['mendleaf', 'clearroot', 'torch'] },
@@ -732,7 +735,7 @@
     { id: 'icehollow', name: 'ICEHOLLOW', floors: 5, cols: 7, rows: 5, tileset: 'ice', enc: 'frost', encRate: 0.04, darkFrom: 3, boss: 'palewarden', mouth: { x: 368, y: 58 } },
     { id: 'ruin', name: 'FIRST FLAME', floors: 5, cols: 7, rows: 5, tileset: 'dungeon', enc: 'thorn', encRate: 0.04, darkFrom: 3, boss: 'cindersaint', mouth: { x: 88, y: 42 },
       chests: [{ floor: 5, along: 0.3, id: 'dawnplate', item: 'dawnplate', qty: 1 }] },
-    { id: 'nightspire', name: 'NIGHTSPIRE', floors: 6, cols: 7, rows: 6, tileset: 'night', enc: 'night', encRate: 0.042, darkFrom: 2, boss: 'sovereign', mouth: { x: 340, y: 140 },
+    { id: 'nightspire', name: 'NIGHTSPIRE', floors: 6, cols: 7, rows: 6, tileset: 'night', enc: 'night', encRate: 0.042, darkFrom: 2, boss: 'sovereign', mouth: { x: 340, y: 134 },
       chests: [{ floor: 3, along: 0.7, id: 'spire-balm', item: 'fullbalm', qty: 2 }] }
   ];
 
@@ -773,13 +776,13 @@
     /* Each road is a chain of switchback segments. Gates sit on that path. */
     roads: [
       { id: 'vale-meadow', segs: [
-        { axis: 'h', y: 342, x1: 124, x2: 250, step: 10, amp: 28 }
+        { axis: 'h', y: 342, x1: 110, x2: 260, step: 10, amp: 28 }
       ] },
       { id: 'vale-marsh', segs: [
         { axis: 'v', x: 70, y1: 384, y2: 430, step: 6, amp: 30, gate: { at: 0.22, terrain: T.DUSK, len: 1 } }
       ] },
       { id: 'meadow-peaks', segs: [
-        { axis: 'v', x: 270, y1: 300, y2: 214, step: 8, amp: 14, gate: { at: 0.18, terrain: T.CLIFF, len: 1 } },
+        { axis: 'v', x: 270, y1: 328, y2: 214, step: 8, amp: 14, gate: { at: 0.28, terrain: T.CLIFF, len: 1 } },
         { axis: 'h', y: 214, x1: 270, x2: 206, step: 8, amp: 16 },
         { axis: 'v', x: 206, y1: 214, y2: 124, step: 8, amp: 16 }
       ] },
@@ -787,16 +790,16 @@
         { axis: 'h', y: 70, x1: 254, x2: 304, step: 8, amp: 20 }
       ] },
       { id: 'peaks-thorn', segs: [
-        { axis: 'h', y: 80, x1: 108, x2: 158, step: 6, amp: 22, gate: { at: 0.35, terrain: T.THORN, len: 1 } }
+        { axis: 'h', y: 80, x1: 96, x2: 170, step: 6, amp: 22, gate: { at: 0.4, terrain: T.THORN, len: 1 } }
       ] },
       { id: 'meadow-salt', segs: [
-        { axis: 'v', x: 328, y1: 246, y2: 300, step: 8, amp: 16, gate: { at: 0.4, terrain: T.SLIDE, len: 1 } }
+        { axis: 'v', x: 328, y1: 230, y2: 330, step: 8, amp: 16, gate: { at: 0.45, terrain: T.SLIDE, len: 1 } }
       ] },
       { id: 'marsh-desert', segs: [
-        { axis: 'h', y: 448, x1: 144, x2: 248, step: 8, amp: 16, gate: { at: 0.5, terrain: T.BRIDGE, len: 1 } }
+        { axis: 'h', y: 448, x1: 130, x2: 280, step: 8, amp: 16, gate: { at: 0.45, terrain: T.BRIDGE, len: 1 } }
       ] },
       { id: 'salt-night', segs: [
-        { axis: 'v', x: 340, y1: 156, y2: 168, step: 12, amp: 0, gate: { at: 0.5, terrain: T.NIGHT, len: 1 } }
+        { axis: 'v', x: 340, y1: 136, y2: 162, step: 8, amp: 0, gate: { at: 0.55, terrain: T.NIGHT, len: 1 } }
       ] }
     ],
     /* Fixed barriers inside pockets. */

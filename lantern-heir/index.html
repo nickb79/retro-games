@@ -87,6 +87,7 @@
     #dpad button:nth-child(3) { grid-column: 3; grid-row: 2; }
     #dpad button:nth-child(4) { grid-column: 2; grid-row: 3; }
     #ab { display: flex; gap: 12px; align-items: center; }
+    #btn-map { width: 48px; height: 36px; font-size: 11px; letter-spacing: 0.04em; }
     #btn-a { background: #6a3018; }
     #btn-b { background: #243018; }
     @media (orientation: landscape) {
@@ -112,6 +113,7 @@
       <button type="button" data-k="down" aria-label="Down">▼</button>
     </div>
     <div id="ab">
+      <button id="btn-map" type="button" aria-label="Map">MAP</button>
       <button id="btn-b" type="button" aria-label="B">B</button>
       <button id="btn-a" type="button" aria-label="A">A</button>
     </div>

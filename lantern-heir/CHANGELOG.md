@@ -1,5 +1,25 @@
 # Lantern Heir
 
+## 1.2.0
+
+The overworld is a coast now. Regions are noisy landmasses with bays, a peninsula, a small island, lakes, and a marsh river. Mountain passes between them are single winding roads, not switchback ladders, and the edges are shore instead of a straight cut. Stormglass and the whiteout are wavy curtains. Town trees, building corners, and dungeon rooms step in so the interiors are less like boxes. Saves from 1.0 and 1.1 used `lantern-heir-save-v1` and are ignored. The new record is `lantern-heir-save-v2`.
+
+The field menu has MAP, and the touch controls have a MAP button. The map is the overworld, one tile per pixel, crisp at phone size. Tiles reveal in a small radius as you walk and the revealed area is stored with the save. A gold mark is a town you have found. A red mark is a dungeon. B closes the map. The meadow chest holds an OLD CHART (an old cartographer's chart). Carrying it draws the whole of Duskreach.
+
+EQUIPPED sits at the top of the item, equip, and status screens and names the weapon, armor, shield, and ring. A worn piece is marked E. A shop line shows the attack or defense change against what you have on, green when it is higher and red when it is lower.
+
+The passes are shorter than the 1.1 switchbacks. The eight roads are 962 tiles (they were about 3,800). One-way quest legs on the new land, gates opened in order, are about 2,500 steps. At `180 ms` a step, that is under half an hour of walking instead of about 2.5 hours. Dungeons, fights, and menus are the same, so the revised 1× model is about **24 hours**.
+
+## 1.1.0
+
+Hold a direction to keep walking, on the touch pad and on the keyboard. Sliding a finger from one d-pad key to another changes direction after the current tile. Letting go finishes that step, then stops. Each step now takes `180 ms` at 1× (`90 / 45 / 22 ms` at 2× / 4× / 8×) and the player and camera slide across the tile in whole pixels, with a two-frame walk. Doors, blocked tiles, and random encounters still resolve once per tile.
+
+Tiles, the hero, townspeople, and battle sprites have more shading and outline. Grass, water, brick walls, roofs, and floors vary instead of reading as flat color. Shop counters and services carry a sign: ARMS, ARMOR, ITEMS, INN, plus CHAPEL, HEAL, FERRY, CLOTH, REST, or LAMPS where that service exists. Signs are drawn in the same pixel font as the menus, on a light board, so they stay readable at phone size.
+
+Saves from 1.0.0 still load. The save record did not change.
+
+The 1.0.0 playtime model counted `1150 ms` per step, about 16 hours of the ~40 hour total. A step is now `180 ms`, so the same 50,385 steps are about 2.5 hours of walking instead of 16. Fights, menus, and reading are unchanged, so the revised 1× model is about **26 hours**. That is the cost of making a step visible. The XP curve and encounter rates are the same.
+
 ## 1.0.0
 
 Original top-down, turn-based journey. Phone browser, no build step.
