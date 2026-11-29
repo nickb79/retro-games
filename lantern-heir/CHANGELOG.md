@@ -1,5 +1,13 @@
 # Lantern Heir
 
+## 1.6.0
+
+Tiles, people, and monsters are drawn at 32×32. The screen is the same twelve by fourteen tiles, so the maps, the step, and the save are unchanged. Grass, forest, water, and rock are painted with several shades: tree canopies overlap into clumps, water carries short highlights, and a mountain face continues across the tiles. Houses keep a roof, timber, and a window. The heir wears a bronze helm, a teal cloak, and a lantern. Townsfolk are the same size, with a large head and a prop for the work they do: a spear, a crown, a staff, a lamp, a lute. Foes are larger than the heir, and bosses larger still. Nothing here is a slime.
+
+The dungeon floors from 1.5.0 are replaced. Each floor is a set of rooms of different sizes, joined by short doors, with a branch, a dead end, and one landmark: a pool, a pillar hall, a collapse, a bridge, or an altar. Stairs up and stairs down sit in different rooms. No floor is a corridor that doubles back on itself. Dewspring’s first floor has no lock. Every other floor hides a key off the straight walk. A save that is standing in a wall is moved to that floor’s stair up. The key is still `lantern-heir-save-v3`.
+
+The new rooms are a shorter walk than the 1.3.0 corridors. The required dungeon route is about 13,600 steps, about 15,200 after the same ×1.12 chest allowance, against 35,846 in the 1.3.0 table. Encounter rates on those floors are raised, up to 0.36, so a straight walk still meets about as many fights as the old per-floor spine, roughly 1,415 on the required routes. The walk is about an hour shorter. The 1× model is about 40 hours. The 1.3.0 table is unchanged.
+
 ## 1.5.0
 
 Three short original jingles play over the music. Finding something (a chest, a gift, a drop, or a key) plays a bright fanfare of about a second and a half. Learning a spell plays a slower one of about two seconds. A level plays a longer triumphant one of about three seconds. The field music ducks until the fanfare ends, then comes back. If a fight levels the heir and teaches a spell, the level fanfare plays and then the spell fanfare, one after the other. The message box waits while a fanfare is still going. A shop purchase is a short chime instead. Mute silences them. Faster game speeds play them shorter, on the same clock as the music.
