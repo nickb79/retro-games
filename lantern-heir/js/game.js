@@ -5,9 +5,12 @@
   const T = LH.T;
   const SAVE_KEY = 'lantern-heir-save-v3';
   const SET_KEY = 'lantern-heir-settings-v1';
-  const VW = 192, VH = 224, TILE = 16;
+  const UIW = 192, UIH = 224;
+  const TILE = 32, VW = UIW * 2, VH = UIH * 2;
 
   const canvas = document.getElementById('c');
+  canvas.width = VW;
+  canvas.height = VH;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
@@ -1675,7 +1678,7 @@
     const world = LH.maps.world;
     const chart = hasChart();
     ctx.fillStyle = '#07060a';
-    ctx.fillRect(0, 0, VW, VH);
+    ctx.fillRect(0, 0, UIW, UIH);
     gfx.drawText(ctx, chart ? 'CHARTED' : 'MAP', 4, 4, '#f2d36a', 1);
     gfx.drawText(ctx, 'B CLOSE', 132, 4, '#a89880', 1);
     const x0 = mapCam.x | 0;
@@ -1699,7 +1702,7 @@
       if (!known) continue;
       const sx = MAP_OX + (lm.x - x0) * MAP_S;
       const sy = MAP_OY + (lm.y - y0) * MAP_S;
-      if (sx < MAP_OX - 2 || sy < MAP_OY - 2 || sx > VW || sy > VH) continue;
+      if (sx < MAP_OX - 2 || sy < MAP_OY - 2 || sx > UIW || sy > UIH) continue;
       ctx.fillStyle = lm.kind === 'dungeon' ? '#e07070' : '#f2d36a';
       ctx.fillRect(sx - 1, sy - 1, 4, 4);
       ctx.fillStyle = '#1a140c';
@@ -1718,16 +1721,20 @@
   /* ---------- draw ---------- */
   function clear() {
     ctx.fillStyle = '#07060a';
-    ctx.fillRect(0, 0, VW, VH);
+    ctx.fillRect(0, 0, UIW, UIH);
   }
 
   function drawMap() {
     if (!map || !state) return;
     gfx.theme = map.dungeon ? map.tileset : '';
     gfx.depth = map.floor || 1;
+    gfx.tileAt = (x, y) => {
+      if (x < 0 || y < 0 || x >= map.w || y >= map.h) return 0;
+      return map.tiles[y * map.w + x];
+    };
     const hp = heroPixel();
-    let camX = hp.x - (VW >> 1) + 8;
-    let camY = hp.y - (VH >> 1) + 8;
+    let camX = hp.x - (VW >> 1) + (TILE >> 1);
+    let camY = hp.y - (VH >> 1) + (TILE >> 1);
     camX = Math.max(0, Math.min(map.w * TILE - VW, camX)) | 0;
     camY = Math.max(0, Math.min(map.h * TILE - VH, camY)) | 0;
     const x0 = Math.max(0, (camX / TILE) | 0);
@@ -1736,6 +1743,8 @@
     const y1 = Math.min(map.h, y0 + (VH / TILE) + 2);
     const wave = (anim * 6) | 0;
     const dark = map.dark && !state.light;
+    ctx.fillStyle = '#143018';
+    ctx.fillRect(0, 0, VW, VH);
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         if (dark && (Math.abs(x - state.x) + Math.abs(y - state.y) > 3)) continue;
@@ -1748,16 +1757,16 @@
       if (p.kind === 'fountain') {
         drawObj(p.x, p.y, (px, py) => {
           ctx.fillStyle = '#3a6a88';
-          ctx.fillRect(px + 3, py + 8, 10, 6);
+          ctx.fillRect(px + 6, py + 16, 20, 12);
           ctx.fillStyle = state.opened[p.id] ? '#6aa0b8' : '#9ad0e8';
-          ctx.fillRect(px + 5, py + 6, 6, 4);
+          ctx.fillRect(px + 10, py + 12, 12, 8);
         });
       } else if (p.kind === 'lily' && !state.opened[p.id]) {
         drawObj(p.x, p.y, (px, py) => {
           ctx.fillStyle = '#d8e8ff';
-          ctx.fillRect(px + 7, py + 4, 2, 8);
+          ctx.fillRect(px + 14, py + 8, 4, 16);
           ctx.fillStyle = '#f4f0ff';
-          ctx.fillRect(px + 5, py + 3, 6, 3);
+          ctx.fillRect(px + 10, py + 6, 12, 6);
         });
       }
     });
@@ -1776,12 +1785,12 @@
       if (state.flags[b.flag]) return;
       drawObj(b.x, b.y, (px, py) => {
         ctx.fillStyle = '#d8dee8';
-        ctx.fillRect(px + 1, py + 3, 14, 2);
-        ctx.fillRect(px + 1, py + 10, 14, 2);
+        ctx.fillRect(px + 2, py + 6, 28, 4);
+        ctx.fillRect(px + 2, py + 20, 28, 4);
         ctx.fillStyle = '#140c18';
-        ctx.fillRect(px + 2, py + 1, 2, 14);
-        ctx.fillRect(px + 7, py + 1, 2, 14);
-        ctx.fillRect(px + 12, py + 1, 2, 14);
+        ctx.fillRect(px + 4, py + 2, 4, 28);
+        ctx.fillRect(px + 14, py + 2, 4, 28);
+        ctx.fillRect(px + 24, py + 2, 4, 28);
       });
     });
     (map.decor || []).forEach(d => {
@@ -1789,19 +1798,19 @@
       if (dark && Math.abs(d.x - state.x) + Math.abs(d.y - state.y) > 3) return;
       drawObj(d.x, d.y, (px, py) => {
         ctx.fillStyle = '#6a4424';
-        ctx.fillRect(px + 7, py + 7, 2, 6);
+        ctx.fillRect(px + 14, py + 14, 4, 12);
         ctx.fillStyle = ((anim * 8) | 0) % 2 ? '#ffd060' : '#ff8020';
-        ctx.fillRect(px + 6, py + 3, 4, 4);
+        ctx.fillRect(px + 12, py + 6, 8, 8);
         ctx.fillStyle = '#fff4c8';
-        ctx.fillRect(px + 7, py + 4, 2, 2);
+        ctx.fillRect(px + 14, py + 8, 4, 4);
       });
     });
     map.signs.forEach(s => {
       drawObj(s.x, s.y, (px, py) => {
         ctx.fillStyle = '#6a5030';
-        ctx.fillRect(px + 7, py + 4, 2, 10);
+        ctx.fillRect(px + 14, py + 8, 4, 20);
         ctx.fillStyle = '#e6d2a4';
-        ctx.fillRect(px + 3, py + 3, 10, 6);
+        ctx.fillRect(px + 6, py + 6, 20, 12);
       });
     });
     (map.markers || []).forEach(m => {
@@ -1825,7 +1834,7 @@
   function hud() {
     if (!state) return;
     ctx.fillStyle = 'rgba(8,6,12,0.88)';
-    ctx.fillRect(0, 0, VW, 18);
+    ctx.fillRect(0, 0, UIW, 18);
     gfx.drawText(ctx, state.name + ' LV' + state.level, 4, 2, '#f4e6c8', 1);
     gfx.drawText(ctx, 'HP' + state.hp, 4, 10, state.hp < state.maxHp * 0.3 ? '#e07070' : '#c8e0b0', 1);
     gfx.drawText(ctx, 'MP' + state.mp, 52, 10, '#a8c8f0', 1);
@@ -1836,13 +1845,13 @@
 
   function drawBox() {
     if (!box.active) return;
-    gfx.frameRect(ctx, 4, VH - 52, VW - 8, 48);
+    gfx.frameRect(ctx, 4, UIH - 52, UIW - 8, 48);
     const line = box.lines[box.i] || '';
     const shown = line.slice(0, Math.floor(box.shown));
     const parts = wrap(shown);
-    gfx.drawText(ctx, parts[0] || '', 10, VH - 44, '#f4e6c8', 1);
-    if (parts[1]) gfx.drawText(ctx, parts[1], 10, VH - 34, '#f4e6c8', 1);
-    if (box.ready && (Math.floor(anim * 3) % 2 === 0)) gfx.drawText(ctx, '>', VW - 16, VH - 18, '#f2d36a', 1);
+    gfx.drawText(ctx, parts[0] || '', 10, UIH - 44, '#f4e6c8', 1);
+    if (parts[1]) gfx.drawText(ctx, parts[1], 10, UIH - 34, '#f4e6c8', 1);
+    if (box.ready && (Math.floor(anim * 3) % 2 === 0)) gfx.drawText(ctx, '>', UIW - 16, UIH - 18, '#f2d36a', 1);
   }
 
   function drawToast() {
@@ -1973,9 +1982,9 @@
   function drawBattle() {
     if (!battle) return;
     ctx.fillStyle = '#14101c';
-    ctx.fillRect(0, 0, VW, VH);
+    ctx.fillRect(0, 0, UIW, UIH);
     ctx.fillStyle = '#241c30';
-    ctx.fillRect(0, 96, VW, 40);
+    ctx.fillRect(0, 96, UIW, 40);
     gfx.drawMonster(ctx, {
       id: battle.id, name: battle.name, hue: battle.hue, kind: battle.kind, boss: battle.boss
     }, 72, 18, {
@@ -2050,33 +2059,55 @@
     gfx.drawText(ctx, 'A PICK  B ERASE', 28, 200, '#a89880', 1);
   }
 
+  function beginUi() {
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+  }
+  function endUi() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+  }
+
   function draw() {
-    clear();
-    if (mode === 'map') {
-      drawWorldMap();
-    } else if (mode === 'title') drawTitle();
-    else if (mode === 'name') drawName();
-    else if (mode === 'battle' || (battle && box.active && mode === 'battle')) {
-      drawBattle();
-    } else if (state && map && mode !== 'ending') {
+    endUi();
+    const exploring = state && map && mode !== 'ending' && mode !== 'battle' && mode !== 'title' && mode !== 'name' && mode !== 'map';
+    if (exploring) {
       drawMap();
+      beginUi();
       hud();
       drawToast();
       if (mode === 'menu') drawMenu();
-    } else if (mode === 'ending') {
-      ctx.fillStyle = '#1a140c';
-      ctx.fillRect(0, 0, VW, VH);
-      gfx.ell(ctx, 96, 70, 20, 24, '#e6b050');
-      gfx.drawText(ctx, 'DAWN', 72, 110, '#f2d36a', 2);
+      drawBox();
+      endUi();
+    } else {
+      beginUi();
+      if (mode === 'map') drawWorldMap();
+      else if (mode === 'title') drawTitle();
+      else if (mode === 'name') drawName();
+      else if (mode === 'battle') {
+        drawBattle();
+        drawBox();
+      } else if (mode === 'ending') {
+        ctx.fillStyle = '#1a140c';
+        ctx.fillRect(0, 0, UIW, UIH);
+        gfx.ell(ctx, 96, 70, 20, 24, '#e6b050');
+        gfx.drawText(ctx, 'DAWN', 72, 110, '#f2d36a', 2);
+        drawBox();
+      }
+      endUi();
     }
-    if (mode === 'battle' || mode === 'explore' || mode === 'menu' || mode === 'ending') drawBox();
     if (fade > 0) {
+      endUi();
       ctx.fillStyle = 'rgba(0,0,0,' + fade + ')';
       ctx.fillRect(0, 0, VW, VH);
     }
     const root = document.documentElement;
     root.dataset.mode = mode;
     root.dataset.box = box.active ? '1' : '0';
+    root.dataset.map = (state && state.map) || '';
+    root.dataset.floor = (map && map.floorLabel) || '';
+    root.dataset.x = state ? String(state.x) : '';
+    root.dataset.y = state ? String(state.y) : '';
     if (state && mode === 'explore') {
       const hp = heroPixel();
       root.dataset.offx = String(hp.x - state.x * TILE);

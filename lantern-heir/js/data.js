@@ -2,7 +2,7 @@
 (function (root) {
   const LH = root.LH = root.LH || {};
 
-  LH.VERSION = '1.5.0';
+  LH.VERSION = '1.6.0';
   LH.TITLE = 'LANTERN HEIR';
 
   LH.BALANCE = {
@@ -797,7 +797,7 @@
     }
   };
 
-  /* Dungeon specs. Each floor is generated from a fixed seed, not a shared snake. */
+  /* Dungeon specs. Each floor is a hand-planned set of rooms, not a shared snake. */
   LH.DUNGEONS = [
     { id: 'dewspring', name: 'DEWSPRING CAVE', floors: 4, cols: 5, rows: 4, tileset: 'cave', enc: 'vale', encRate: 0.056, darkFrom: 99, boss: 'dewcap', mouth: { x: 80, y: 176 } },
     { id: 'mirefen', name: 'MIREFEN', floors: 5, cols: 6, rows: 4, tileset: 'swamp', enc: 'marsh', encRate: 0.058, darkFrom: 99, boss: 'mirewarden', mouth: { x: 92, y: 242 } },
