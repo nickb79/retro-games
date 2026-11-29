@@ -1,5 +1,9 @@
 # Lantern Heir
 
+## 1.7.0
+
+The heir, the townsfolk, and the bestiary are taken from painted sheets instead of being drawn in code. The heir walks in four directions. Townsfolk have a front and a back, and a left turn is the front flipped. Each foe uses one of sixteen creatures, recolored for its family, and a boss is the larger sheet. The maps, the step, and the save are unchanged. The key is still `lantern-heir-save-v3`.
+
 ## 1.6.0
 
 Tiles, people, and monsters are drawn at 32×32. The screen is the same twelve by fourteen tiles, so the maps, the step, and the save are unchanged. Grass, forest, water, and rock are painted with several shades: tree canopies overlap into clumps, water carries short highlights, and a mountain face continues across the tiles. Houses keep a roof, timber, and a window. The heir wears a bronze helm, a teal cloak, and a lantern. Townsfolk are the same size, with a large head and a prop for the work they do: a spear, a crown, a staff, a lamp, a lute. Foes are larger than the heir, and bosses larger still. Nothing here is a slime.

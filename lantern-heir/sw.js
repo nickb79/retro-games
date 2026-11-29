@@ -1,5 +1,5 @@
 /* Lantern Heir — cache the game so a loaded copy plays offline. */
-const CACHE = 'lantern-heir-v7';
+const CACHE = 'lantern-heir-v8';
 const FILES = [
   './',
   './index.html',
@@ -12,7 +12,13 @@ const FILES = [
   './js/audio.js',
   './js/sprites.js',
   './js/art32.js',
-  './js/game.js'
+  './js/sheets.js',
+  './js/game.js',
+  './assets/hero.png',
+  './assets/npcs.png',
+  './assets/npcs-back.png',
+  './assets/monsters.png',
+  './assets/monsters-boss.png'
 ];
 
 self.addEventListener('install', event => {

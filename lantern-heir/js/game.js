@@ -1301,13 +1301,13 @@
   }
 
   function heroPixel() {
-    if (!state) return { x: 0, y: 0, frame: 0 };
-    if (!step) return { x: state.x * TILE, y: state.y * TILE, frame: 0 };
+    if (!state) return { x: 0, y: 0, frame: 1 };
+    if (!step) return { x: state.x * TILE, y: state.y * TILE, frame: 1 };
     const u = Math.max(0, Math.min(1, step.t / step.dur));
     return {
       x: step.x0 * TILE + Math.round((step.x1 - step.x0) * TILE * u),
       y: step.y0 * TILE + Math.round((step.y1 - step.y0) * TILE * u),
-      frame: u < 0.5 ? 0 : 1
+      frame: u < 0.5 ? 0 : 2
     };
   }
 
@@ -2163,6 +2163,7 @@
   }
 
   function boot() {
+    const start = function () {
     LH.buildAll();
     if (LH.buildErrors && LH.buildErrors.length) console.warn(LH.buildErrors);
     saveSettings();
@@ -2199,6 +2200,9 @@
     }
     LH.audio.music('title');
     requestAnimationFrame(frame);
+    };
+    const wait = LH.whenSheets ? LH.whenSheets() : Promise.resolve();
+    wait.then(start, start);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
