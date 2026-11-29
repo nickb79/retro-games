@@ -1141,26 +1141,183 @@
     return map;
   }
 
-  function roomOrigin(c, r) {
-    return { x: PAD + c * (RW + GAP), y: PAD + r * (RH + GAP) };
+  function mixSeed(id, f) {
+    let h = (f * 10007 + 17) >>> 0;
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+    return h >>> 0;
   }
 
-  function snake(cols, rows) {
-    const order = [];
-    for (let r = 0; r < rows; r++) {
-      const cs = [];
-      for (let c = 0; c < cols; c++) cs.push(c);
-      if (r % 2) cs.reverse();
-      for (const c of cs) order.push([c, r]);
+  function mulberry(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function spineTarget(spec) {
+    const key = spec.cols + 'x' + spec.rows;
+    const table = { '5x4': 299, '6x4': 363, '6x5': 457, '7x5': 537, '7x6': 647 };
+    return table[key] || 320;
+  }
+
+  function cellFree(map, x, y, allowX, allowY) {
+    if (x < 1 || y < 1 || x >= map.w - 1 || y >= map.h - 1) return false;
+    if (getTile(map, x, y) !== T.WALL) return false;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let i = 0; i < dirs.length; i++) {
+      const tx = x + dirs[i][0], ty = y + dirs[i][1];
+      if (tx === allowX && ty === allowY) continue;
+      const t = getTile(map, tx, ty);
+      if (t !== T.WALL && t !== T.NONE) return false;
     }
-    return order;
+    return true;
+  }
+
+  function avoidWalk(map, rand, target, style) {
+    const w = map.w, h = map.h;
+    const used = new Uint8Array(w * h);
+    let x = 2 + ((rand() * Math.max(1, w - 6)) | 0);
+    let y = 2 + ((rand() * Math.max(1, h - 6)) | 0);
+    const path = [[x, y]];
+    used[y * w + x] = 1;
+    let stuck = 0;
+    let run = 0;
+    let runFor = 3 + style + ((rand() * 7) | 0);
+    const limit = target * 8;
+    while (path.length < target + 1 && stuck < limit) {
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      const prev = path.length > 1 ? path[path.length - 2] : null;
+      const opts = [];
+      for (let di = 0; di < dirs.length; di++) {
+        const d = dirs[di];
+        const nx = x + d[0], ny = y + d[1];
+        if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue;
+        if (used[ny * w + nx]) continue;
+        let touch = false;
+        for (let dy = -1; dy <= 1 && !touch; dy++) {
+          for (let dx = -1; dx <= 1 && !touch; dx++) {
+            if (!dx && !dy) continue;
+            if (nx + dx === x && ny + dy === y) continue;
+            const tx = nx + dx, ty = ny + dy;
+            if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
+            if (used[ty * w + tx]) touch = true;
+          }
+        }
+        if (touch) continue;
+        const straight = prev && (nx - x) === (x - prev[0]) && (ny - y) === (y - prev[1]);
+        let score = rand() * 0.35;
+        if (straight && run < runFor) score += 1.5;
+        else if (!straight && run >= runFor) score += 1.7;
+        else if (!straight) score += 0.25;
+        if (style % 2 === 0 && d[0] !== 0 && run < runFor) score += 0.2;
+        if (style % 2 === 1 && d[1] !== 0 && run < runFor) score += 0.2;
+        opts.push({ nx, ny, score, straight });
+      }
+      if (!opts.length) {
+        stuck++;
+        if (path.length < 3) break;
+        used[y * w + x] = 0;
+        path.pop();
+        x = path[path.length - 1][0];
+        y = path[path.length - 1][1];
+        run = Math.max(0, run - 1);
+        continue;
+      }
+      opts.sort((a, b) => b.score - a.score);
+      const pick = opts[0];
+      if (pick.straight) run++;
+      else { run = 1; runFor = 3 + ((rand() * 8) | 0); }
+      x = pick.nx;
+      y = pick.ny;
+      used[y * w + x] = 1;
+      path.push([x, y]);
+    }
+    return path.length > 24 ? path : null;
+  }
+
+  function serpentine(map, target, seed) {
+    const path = [];
+    const maxx = map.w - 3, maxy = map.h - 3;
+    const rand = mulberry(seed ^ 0x51f2);
+    let dir = rand() < 0.5 ? 1 : -1;
+    let x = dir > 0 ? 2 + ((rand() * 5) | 0) : maxx - ((rand() * 5) | 0);
+    let y = 2 + ((rand() * 3) | 0);
+    const prefer = 8 + ((rand() * 7) | 0);
+    const used = new Uint8Array(map.w * map.h);
+    let guard = 0;
+    let run = 0;
+    while (path.length < target + 1 && y <= maxy && guard++ < target * 8) {
+      if (x < 2 || x > maxx || used[y * map.w + x]) break;
+      used[y * map.w + x] = 1;
+      path.push([x, y]);
+      run++;
+      const rowsLeft = Math.max(1, ((maxy - y) / 2 | 0) + 1);
+      const need = (target + 1) - path.length;
+      const span = Math.max(prefer, Math.ceil(need / rowsLeft));
+      const nx = x + dir;
+      if (run >= span || nx < 2 || nx > maxx) {
+        if (y + 2 > maxy) break;
+        y += 1;
+        if (used[y * map.w + x]) break;
+        used[y * map.w + x] = 1;
+        path.push([x, y]);
+        y += 1;
+        dir = -dir;
+        run = 0;
+      } else x = nx;
+    }
+    return path;
+  }
+
+  function carveBranch(map, spine, at, rand, len) {
+    const idx = Math.max(1, Math.min(spine.length - 2, at | 0));
+    const origin = spine[idx];
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    dirs.sort(() => rand() - 0.5);
+    const turn = dirs.slice().sort(() => rand() - 0.5);
+    for (let di = 0; di < dirs.length; di++) {
+      const d = dirs[di];
+      const cells = [];
+      let x = origin[0], y = origin[1];
+      let prevx = x, prevy = y;
+      let ok = true;
+      const steps = len;
+      let dx = d[0], dy = d[1];
+      for (let i = 0; i < steps; i++) {
+        if (i === (steps >> 1)) {
+          const side = turn[i % turn.length];
+          if (side[0] !== dx || side[1] !== dy) { dx = side[0]; dy = side[1]; }
+        }
+        const nx = x + dx, ny = y + dy;
+        if (!cellFree(map, nx, ny, prevx, prevy)) { ok = false; break; }
+        cells.push([nx, ny]);
+        prevx = x; prevy = y;
+        x = nx; y = ny;
+      }
+      if (!ok || cells.length < 3) continue;
+      const end = cells[cells.length - 1];
+      const room = [end];
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          if (!ox && !oy) continue;
+          const rx = end[0] + ox, ry = end[1] + oy;
+          if (cellFree(map, rx, ry, end[0], end[1])) room.push([rx, ry]);
+        }
+      }
+      cells.forEach(c => setTile(map, c[0], c[1], T.FLOOR));
+      room.forEach(c => setTile(map, c[0], c[1], T.FLOOR));
+      const chest = room.length > 2 ? room[room.length - 1] : end;
+      return { at: idx, chest, neck: cells[0], room, cells };
+    }
+    return null;
   }
 
   function buildFloor(spec, f) {
     const cols = spec.cols, rows = spec.rows;
     const w = PAD + cols * (RW + GAP) - GAP + PAD;
     const h = PAD + rows * (RH + GAP) - GAP + PAD;
-    const map = makeMap(spec.id + '-f' + f, spec.name + ' ' + f, w, h);
+    const map = makeMap(spec.id + '-f' + f, spec.name, w, h);
     map.music = 'dungeon';
     map.tileset = spec.tileset;
     map.encRate = spec.encRate;
@@ -1168,101 +1325,180 @@
     map.dark = f >= spec.darkFrom;
     map.dungeon = spec.id;
     map.floor = f;
+    map.floors = spec.floors;
+    map.floorLabel = 'B' + f + 'F';
     map.tiles.fill(T.WALL);
-    const order = snake(cols, rows);
-    const rooms = order.map(([c, r]) => roomOrigin(c, r));
-    function carveRoom(ox, oy) {
-      for (let y = 0; y < RH; y++) {
-        for (let x = 0; x < RW; x++) {
-          const edge = x === 0 || y === 0 || x === RW - 1 || y === RH - 1;
-          setTile(map, ox + x, oy + y, edge ? T.WALL : T.FLOOR);
+    map.decor = [];
+    map.plates = [];
+
+    const target = spineTarget(spec);
+    const seed0 = mixSeed(spec.id, f);
+    let spine = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const rand = mulberry((seed0 + attempt * 9973) >>> 0);
+      const blank = makeMap(map.id, map.name, w, h);
+      blank.tiles.fill(T.WALL);
+      const path = avoidWalk(blank, rand, target, (seed0 + attempt) % 6);
+      if (path && path.length >= target) { spine = path; break; }
+      if (path && (!spine || path.length > spine.length)) spine = path;
+    }
+    if (!spine || spine.length < target) spine = serpentine(map, target, seed0);
+    spine.forEach(p => setTile(map, p[0], p[1], T.FLOOR));
+
+    const rand = mulberry(seed0 ^ 0x9e3779b9);
+    const branches = [];
+    const step = 16 + (seed0 % 6);
+    for (let i = 10; i < spine.length - 10; i += step) {
+      const br = carveBranch(map, spine, i + ((rand() * 4) | 0), rand, 4 + ((rand() * 4) | 0));
+      if (br) branches.push(br);
+    }
+
+    const torchEvery = Math.max(7, 18 - f * 2);
+    for (let i = 5; i < spine.length - 2; i += torchEvery) {
+      const x = spine[i][0], y = spine[i][1];
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let d = 0; d < dirs.length; d++) {
+        const tx = x + dirs[d][0], ty = y + dirs[d][1];
+        if (getTile(map, tx, ty) === T.WALL) {
+          map.decor.push({ x: tx, y: ty, kind: 'torch' });
+          break;
         }
       }
-      const spots = [[1, 1], [RW - 2, 1], [1, RH - 2], [RW - 2, RH - 2]];
-      const s = spots[hash(ox, oy) % 4];
-      setTile(map, ox + s[0], oy + s[1], T.WALL);
-      if (hash(ox, oy + 3) % 6 === 0 && getTile(map, ox + 6, oy + 4) === T.FLOOR) {
-        setTile(map, ox + 6, oy + 4, T.WATER);
-      }
     }
-    rooms.forEach(rm => carveRoom(rm.x, rm.y));
-    const corridors = [];
-    for (let i = 0; i < order.length - 1; i++) {
-      const a = rooms[i], b = rooms[i + 1];
-      const tiles = [];
-      const midA = { x: a.x + (RW >> 1), y: a.y + (RH >> 1) };
-      const midB = { x: b.x + (RW >> 1), y: b.y + (RH >> 1) };
-      if (a.y === b.y) {
-        const y = midA.y;
-        const x1 = Math.min(a.x + RW - 1, b.x + RW - 1);
-        const x2 = Math.max(a.x, b.x);
-        for (let x = x1; x <= x2; x++) { setTile(map, x, y, T.FLOOR); tiles.push([x, y]); }
-      } else {
-        const x = midA.x;
-        const y1 = Math.min(a.y + RH - 1, b.y + RH - 1);
-        const y2 = Math.max(a.y, b.y);
-        for (let y = y1; y <= y2; y++) { setTile(map, x, y, T.FLOOR); tiles.push([x, y]); }
-      }
-      corridors.push(tiles);
+
+    const openFlags = { flags: {}, items: {} };
+    function reaches(tx, ty) {
+      return LH.bfs(map, spine[0][0], spine[0][1], tx, ty, openFlags) >= 0;
     }
-    const first = rooms[0];
-    const last = rooms[rooms.length - 1];
-    map.stairsUp = { x: first.x + (RW >> 1), y: first.y + 1 };
-    map.stairsUpLand = { x: map.stairsUp.x, y: map.stairsUp.y + 1 };
-    setTile(map, map.stairsUp.x, map.stairsUp.y, T.FLOOR);
+    branches.forEach((br, i) => {
+      if ((seed0 + i + f) % 3 === 0) {
+        for (let k = 0; k < br.room.length; k++) {
+          const c = br.room[k];
+          if (c[0] === br.chest[0] && c[1] === br.chest[1]) continue;
+          if (c[0] === br.neck[0] && c[1] === br.neck[1]) continue;
+          if (getTile(map, c[0], c[1]) !== T.FLOOR) continue;
+          setTile(map, c[0], c[1], T.WATER);
+          if (!reaches(br.chest[0], br.chest[1])) setTile(map, c[0], c[1], T.FLOOR);
+          else break;
+        }
+      }
+      if (f >= 3 && (seed0 + i) % 4 === 0) {
+        for (let k = 0; k < br.room.length; k++) {
+          const c = br.room[k];
+          if (c[0] === br.chest[0] && c[1] === br.chest[1]) continue;
+          const nearSpine = spine.some(p => Math.abs(p[0] - c[0]) + Math.abs(p[1] - c[1]) <= 1);
+          if (nearSpine || getTile(map, c[0], c[1]) !== T.FLOOR) continue;
+          setTile(map, c[0], c[1], T.WALL);
+          if (!reaches(br.chest[0], br.chest[1])) setTile(map, c[0], c[1], T.FLOOR);
+          else break;
+        }
+      }
+    });
+
+    const up = spine[0];
+    const down = spine[spine.length - 1];
+    setTile(map, up[0], up[1], T.STAIRU);
+    map.stairsUp = { x: up[0], y: up[1] };
+    map.stairsUpLand = { x: up[0], y: up[1] };
     const lastFloor = f === spec.floors;
     if (!lastFloor) {
-      map.stairsDown = { x: last.x + (RW >> 1), y: last.y + (RH >> 1) };
-      map.stairsDownLand = { x: map.stairsDown.x, y: map.stairsDown.y - 1 };
+      setTile(map, down[0], down[1], T.STAIRD);
+      map.stairsDown = { x: down[0], y: down[1] };
+      map.stairsDownLand = { x: down[0], y: down[1] };
     } else {
-      const bx = last.x + (RW >> 1);
-      const by = last.y + (RH >> 1);
-      map.triggers.push({ x: bx, y: by, boss: spec.boss, flag: 'dead-' + spec.boss });
+      setTile(map, down[0], down[1], T.FLOOR);
+      map.triggers.push({ x: down[0], y: down[1], boss: spec.boss, flag: 'dead-' + spec.boss });
     }
+
     const lock = !(spec.id === 'dewspring' && f === 1);
-    if (lock && corridors.length) {
-      const ci = Math.min(corridors.length - 1, Math.floor(corridors.length * 0.62));
-      const tiles = corridors[ci];
-      const door = tiles[tiles.length >> 1];
+    if (lock && spine.length > 16) {
+      const doorAt = Math.min(spine.length - 4, Math.max(8, Math.floor(spine.length * 0.62)));
+      const door = spine[doorAt];
       const flag = spec.id + '-f' + f + '-key';
-      map.blocks.push({ x: door[0], y: door[1], flag, deny: 'THE DOOR IS LOCKED.' });
-      const keyRoom = rooms[Math.max(0, Math.floor(order.length * 0.35))];
-      map.chests.push({
-        id: flag, x: keyRoom.x + 2, y: keyRoom.y + 2,
-        givesFlag: flag, gold: 0
-      });
+      let keyBranch = null;
+      for (let i = 0; i < branches.length; i++) {
+        if (branches[i].at < doorAt - 2) keyBranch = branches[i];
+      }
+      if (!keyBranch) {
+        const spots = [0.16, 0.24, 0.32, 0.4, 0.48];
+        for (let s = 0; s < spots.length && !keyBranch; s++) {
+          for (let len = 5; len >= 3 && !keyBranch; len--) {
+            const br = carveBranch(map, spine, Math.floor(spine.length * spots[s]), rand, len);
+            if (br && br.at < doorAt - 2) keyBranch = br;
+          }
+        }
+      }
+      if (keyBranch) {
+        setTile(map, keyBranch.chest[0], keyBranch.chest[1], T.FLOOR);
+        map.chests.push({
+          id: flag, x: keyBranch.chest[0], y: keyBranch.chest[1],
+          givesFlag: flag, gold: 0, tier: 'gold'
+        });
+        map.blocks.push({ x: door[0], y: door[1], flag, deny: 'THE DOOR IS LOCKED.' });
+      }
     }
+
+    if ((seed0 % 3) === 1 && branches.length > 1) {
+      const sw = branches[branches.length - 1];
+      const flag = spec.id + '-f' + f + '-sw';
+      if (getTile(map, sw.chest[0], sw.chest[1]) === T.FLOOR && !map.chests.some(c => c.x === sw.chest[0] && c.y === sw.chest[1])) {
+        setTile(map, sw.chest[0], sw.chest[1], T.PLATE);
+        map.plates.push({ x: sw.chest[0], y: sw.chest[1], flag });
+        const bonus = carveBranch(map, spine, Math.floor(spine.length * 0.78), rand, 5);
+        if (bonus) {
+          map.blocks.push({ x: bonus.neck[0], y: bonus.neck[1], flag, deny: 'A GRATE IS SHUT.' });
+          map.chests.push({
+            id: spec.id + '-f' + f + '-swc', x: bonus.chest[0], y: bonus.chest[1],
+            gold: 25 + f * 20, tier: 'iron'
+          });
+        }
+      }
+    }
+
     const loot = LH.LOOT[spec.id] || [{ gold: 20 }];
-    const chestRooms = [Math.floor(order.length * 0.22), Math.floor(order.length * 0.78)];
-    chestRooms.forEach((ri, n) => {
-      const rm = rooms[Math.max(0, Math.min(rooms.length - 1, ri))];
-      const spot = n === 0 ? [rm.x + RW - 3, rm.y + 2] : [rm.x + 2, rm.y + RH - 3];
-      if (spot[0] === map.stairsUp.x && spot[1] === map.stairsUp.y) return;
-      const drop = loot[(f + n) % loot.length];
-      map.chests.push(Object.assign({ id: spec.id + '-f' + f + '-c' + n, x: spot[0], y: spot[1] }, drop));
+    let placed = 0;
+    branches.forEach(br => {
+      if (placed >= 2) return;
+      if (map.chests.some(c => c.x === br.chest[0] && c.y === br.chest[1])) return;
+      if (map.plates.some(p => p.x === br.chest[0] && p.y === br.chest[1])) return;
+      if (getTile(map, br.chest[0], br.chest[1]) !== T.FLOOR) return;
+      const drop = loot[(f + placed) % loot.length];
+      const chest = Object.assign({ id: spec.id + '-f' + f + '-c' + placed, x: br.chest[0], y: br.chest[1] }, drop);
+      map.chests.push(chest);
+      placed++;
     });
+
     (spec.chests || []).forEach(c => {
       if (c.floor !== f) return;
-      const rm = rooms[Math.max(0, Math.min(rooms.length - 1, Math.floor(order.length * c.along)))];
-      map.chests.push({ id: c.id, x: rm.x + 3, y: rm.y + 3, item: c.item, qty: c.qty || 1, gold: c.gold || 0 });
+      const idx = Math.max(6, Math.min(spine.length - 6, Math.floor(spine.length * (c.along || 0.5))));
+      const br = carveBranch(map, spine, idx, rand, 5) || carveBranch(map, spine, idx + 3, rand, 4);
+      if (!br) return;
+      map.chests.push({ id: c.id, x: br.chest[0], y: br.chest[1], item: c.item, qty: c.qty || 1, gold: c.gold || 0 });
     });
     (spec.npcs || []).forEach(n => {
       if (n.floor !== f) return;
-      const rm = rooms[Math.max(0, Math.min(rooms.length - 1, Math.floor(order.length * n.along)))];
-      map.npcs.push({
-        x: rm.x + (RW >> 1), y: rm.y + 2,
-        ref: n.ref, name: n.name, sprite: 'miner'
-      });
+      const idx = Math.max(4, Math.min(spine.length - 4, Math.floor(spine.length * (n.along || 0.4))));
+      let spot = null;
+      const br = carveBranch(map, spine, idx, rand, 3);
+      if (br) spot = br.cells[br.cells.length - 2] || br.neck;
+      if (!spot) return;
+      map.npcs.push({ x: spot[0], y: spot[1], ref: n.ref, name: n.name, sprite: 'miner' });
     });
-    /* Keep stairs tiles clear of chests. */
+
+    const stairOrBoss = (x, y) => {
+      if (map.stairsUp && x === map.stairsUp.x && y === map.stairsUp.y) return true;
+      if (map.stairsDown && x === map.stairsDown.x && y === map.stairsDown.y) return true;
+      return map.triggers.some(t => t.x === x && t.y === y);
+    };
     map.chests = map.chests.filter(c => {
-      if (map.stairsUp && c.x === map.stairsUp.x && c.y === map.stairsUp.y) return false;
-      if (map.stairsDown && c.x === map.stairsDown.x && c.y === map.stairsDown.y) return false;
+      if (stairOrBoss(c.x, c.y)) return false;
+      if (map.blocks.some(b => b.x === c.x && b.y === c.y)) return false;
       return getTile(map, c.x, c.y) === T.FLOOR;
     });
+    map.chests.forEach(c => { c.tier = LH.chestTier(c); });
+    map.spine = Math.max(0, spine.length - 1);
     return map;
   }
-
   function linkDungeon(spec, floors, maps) {
     for (let i = 0; i < floors.length; i++) {
       const map = floors[i];
@@ -1437,6 +1673,7 @@
     const south = LH.bfs(castle, castle.start.x, castle.start.y, 14, 22, open);
     if (south < 0) err.push('cannot leave throne');
     /* Dungeon connectivity with and without keys. */
+    const layouts = {};
     LH.DUNGEONS.forEach(spec => {
       for (let f = 1; f <= spec.floors; f++) {
         const map = maps[spec.id + '-f' + f];
@@ -1445,9 +1682,15 @@
         const keyed = emptyState();
         map.blocks.forEach(b => { keyed.flags[b.flag] = true; });
         const sx = map.stairsUpLand.x, sy = map.stairsUpLand.y;
-        const key = map.chests.find(c => c.givesFlag);
+        const door = map.blocks.find(b => /-key$/.test(b.flag));
+        const key = map.chests.find(c => c.givesFlag && (!door || c.givesFlag === door.flag));
+        if (door && !key) err.push('no key ' + map.id);
         if (key) {
           if (LH.bfs(map, sx, sy, key.x, key.y, locked) < 0) err.push('key unreachable ' + map.id);
+        }
+        if (door) {
+          const goal = map.stairsDown || map.triggers[0];
+          if (goal && LH.bfs(map, sx, sy, goal.x, goal.y, locked) >= 0) err.push('door does not block ' + map.id);
         }
         if (map.stairsDown) {
           if (LH.bfs(map, sx, sy, map.stairsDown.x, map.stairsDown.y, keyed) < 0) err.push('stairs unreachable ' + map.id);
@@ -1455,6 +1698,20 @@
         if (map.triggers.length) {
           const t = map.triggers[0];
           if (LH.bfs(map, sx, sy, t.x, t.y, keyed) < 0) err.push('boss unreachable ' + map.id);
+        }
+        const sig = (() => {
+          let h = 2166136261;
+          for (let i = 0; i < map.tiles.length; i++) h = Math.imul(h ^ map.tiles[i], 16777619);
+          return h >>> 0;
+        })();
+        if (layouts[sig]) err.push('layout clone ' + map.id + ' ' + layouts[sig]);
+        layouts[sig] = map.id;
+        if (!map.stairsUp) err.push('no up stair ' + map.id);
+        const upT = map.tiles[map.stairsUp.y * map.w + map.stairsUp.x];
+        if (upT !== T.STAIRU) err.push('up stair hidden ' + map.id);
+        if (map.stairsDown) {
+          const downT = map.tiles[map.stairsDown.y * map.w + map.stairsDown.x];
+          if (downT !== T.STAIRD) err.push('down stair hidden ' + map.id);
         }
         map.warps.forEach(w => {
           const dest = maps[w.to];
@@ -1582,6 +1839,9 @@
       const floors = [];
       for (let f = 1; f <= spec.floors; f++) floors.push(buildFloor(spec, f));
       linkDungeon(spec, floors, maps);
+    });
+    Object.keys(maps).forEach(id => {
+      (maps[id].chests || []).forEach(c => { if (!c.tier) c.tier = LH.chestTier(c); });
     });
     validate(maps);
     LH.maps = maps;

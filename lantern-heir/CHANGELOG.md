@@ -1,5 +1,17 @@
 # Lantern Heir
 
+## 1.5.0
+
+Three short original jingles play over the music. Finding something (a chest, a gift, a drop, or a key) plays a bright fanfare of about a second and a half. Learning a spell plays a slower one of about two seconds. A level plays a longer triumphant one of about three seconds. The field music ducks until the fanfare ends, then comes back. If a fight levels the heir and teaches a spell, the level fanfare plays and then the spell fanfare, one after the other. The message box waits while a fanfare is still going. A shop purchase is a short chime instead. Mute silences them. Faster game speeds play them shorter, on the same clock as the music.
+
+Key items have their own page on the field menu. Lamps, hooks, the chapel key, the sun lens, the harbor bell, the ferry token, the nail bridge, the warm cloak, the night pass, the shears, the old chart, and any quest goods still in the pack are listed there, each with a line about what it is for. Lamps and passes that were only flags still show up, so a game saved before this page still lists them. None of them can be sold.
+
+Dungeon floors are no longer the same snake of rooms. Each floor is its own seeded layout: a winding path, side rooms, a dead end or two, and on some floors a switch that opens a grate. No two floors share a map. Stairs are real tiles, up and down, and a ladder in the crypt and the wreck. Stepping on one fades to the next floor and lands on the opposite stair. The corner of the screen reads B1F, B2F, and so on. Caves, the marsh, ruins, the crypt, the nest, the wreck, the tide vault, the pyramid, the ice, the fortress, and the spire each have their own colors, and lower floors run darker, with more cracks and torches. The shortest walk through a floor stays within a few steps of the old length. Counted the same way as 1.3.0, the dungeon piece is about 35,300 steps before the chest allowance, and the 1× model stays about 41 hours.
+
+Chests are redrawn: wood grain, metal bands, a lock, and a small gleam. Opening plays three frames with the item fanfare, and an opened chest stays open. Ordinary loot is a wooden chest, gear is iron, and keys and rare pieces are gold.
+
+The heir and every townsperson are 16×16, one tile, and they no longer overlap the tile above. The shapes are compact, with a large head, a dark outline, and about three colors. Side views face the way they walk. A save from 1.4 still loads: the key is `lantern-heir-save-v3`.
+
 ## 1.4.0
 
 The hero, the townspeople, and the bestiary are redrawn. The heir is a 16×24 sprite with a cape, a lantern, and a sword, in four directions and two walk frames, with an outline and separate highlight, base, and shadow tones. Villagers, children, elders, guards, merchants, innkeepers, priests, the queen, and the other trades each have their own silhouette, and towns vary hair and cloth so two people of one trade are not the same colors. Battle sprites are larger, outlined, and shaded. Regular foes sit around 32×32 to 48×48. Bosses are bigger. They bob, blink, and flash white when struck. The map, the rules, and the save record are unchanged: the key is still `lantern-heir-save-v3`.

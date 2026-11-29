@@ -92,12 +92,128 @@
 
   function hsl(h, s, l) { return 'hsl(' + h + ',' + s + '%,' + l + '%)'; }
 
+  const DUNGEON_THEME = {
+    cave: { floor: ['#4a4036', '#3a322c', '#5c5044'], wall: ['#6a5844', '#4a3c30', '#8a7860'], water: '#243830', step: ['#c8b498', '#8a7860', '#4a3c30'] },
+    swamp: { floor: ['#3a4428', '#2c381c', '#4e5c34'], wall: ['#4a5838', '#2e3c22', '#6a7848'], water: '#1a3028', step: ['#8aa060', '#4a6838', '#243018'] },
+    ruins: { floor: ['#4a4458', '#3a3448', '#5c566c'], wall: ['#6a6478', '#4a4458', '#8c86a0'], water: '#303058', step: ['#d0c8dc', '#8a8498', '#4a4458'] },
+    crypt: { floor: ['#3a3844', '#2a2834', '#4c4a58'], wall: ['#5a5868', '#3a3848', '#7c7a8c'], water: '#202038', step: ['#b8b4c4', '#6a6878', '#2a2834'], ladder: true },
+    nest: { floor: ['#5a4030', '#4a3424', '#6e5440'], wall: ['#7a5840', '#5a3828', '#a07858'], water: '#3a2820', step: ['#e0b888', '#a07850', '#5a3828'] },
+    wreck: { floor: ['#6a5438', '#5a4430', '#7e6848'], wall: ['#8a6840', '#5a4028', '#c4a070'], water: '#1a3858', step: ['#e8d0a0', '#a08050', '#5a4028'], ladder: true },
+    tide: { floor: ['#3a4858', '#2a3848', '#4c5c6c'], wall: ['#5a6878', '#3a4858', '#7c8c9c'], water: '#163858', step: ['#c0d0dc', '#6a7c8c', '#2a3848'] },
+    pyramid: { floor: ['#c4a060', '#b08848', '#d8b878'], wall: ['#e0c080', '#a08040', '#f0d8a0'], water: '#c05828', step: ['#fff0c0', '#e0b060', '#8a6428'] },
+    ice: { floor: ['#c8d8e8', '#b0c4d8', '#e4f2fc'], wall: ['#e8f4ff', '#a8c0d4', '#ffffff'], water: '#78b0d4', step: ['#ffffff', '#c0d4e8', '#7090a8'] },
+    fortress: { floor: ['#5a3830', '#4a2820', '#6e4c40'], wall: ['#7a4838', '#5a3028', '#a06850'], water: '#a02818', step: ['#e8c0a0', '#a06048', '#4a2820'] },
+    night: { floor: ['#2a1840', '#1a1028', '#3c2860'], wall: ['#4a2870', '#2a1848', '#6a48a0'], water: '#401868', step: ['#e0b0f0', '#7848a0', '#2a1848'] }
+  };
+
+  function shadeHex(hex, amt) {
+    const n = parseInt(hex.slice(1), 16);
+    const f = (c) => Math.max(0, Math.min(255, c + amt));
+    const r = f((n >> 16) & 255), g = f((n >> 8) & 255), b = f(n & 255);
+    return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+  }
+
+  function themeColors() {
+    const base = DUNGEON_THEME[LH.gfx.theme];
+    if (!base) return null;
+    const amt = -Math.min(40, Math.max(0, (LH.gfx.depth || 1) - 1) * 8);
+    return {
+      floor: base.floor.map(c => shadeHex(c, amt)),
+      wall: base.wall.map(c => shadeHex(c, amt)),
+      water: shadeHex(base.water, amt),
+      step: base.step,
+      ladder: !!base.ladder
+    };
+  }
+
+  function drawThemedTile(ctx, ter, px, py, f, tx, ty, th) {
+    function r(dx, dy, w, h, c) {
+      ctx.fillStyle = c;
+      ctx.fillRect(px + dx, py + dy, w, h);
+    }
+    const n = ((tx * 17) ^ (ty * 31)) & 7;
+    const ink = '#140c18';
+    if (ter === T.WALL) {
+      r(0, 0, 16, 16, th.wall[0]);
+      r(0, 0, 16, 3, th.wall[1]);
+      r(0, 4, 16, 1, ink);
+      r(0, 5, 16, 3, th.wall[0]);
+      r(1, 5, 6, 2, th.wall[2]);
+      r(0, 9, 16, 1, ink);
+      r(0, 10, 16, 3, th.wall[1]);
+      r(8, 10, 6, 2, th.wall[2]);
+      r(0, 14, 16, 2, ink);
+      if ((LH.gfx.depth || 1) >= 3 && n === 1) r(4, 6, 2, 6, shadeHex(th.wall[1], -20));
+      return;
+    }
+    if (ter === T.WATER) {
+      r(0, 0, 16, 16, th.water);
+      r(0, (2 + f * 3) & 15, 16, 2, shadeHex(th.water, 28));
+      r((f * 3) & 7, (8 + f) & 15, 8, 1, shadeHex(th.water, 50));
+      return;
+    }
+    if (ter === T.PLATE) {
+      r(0, 0, 16, 16, th.floor[0]);
+      r(3, 3, 10, 10, th.floor[1]);
+      r(5, 5, 6, 6, th.step[0]);
+      r(7, 7, 2, 2, ink);
+      return;
+    }
+    if (ter === T.STAIRU || ter === T.STAIRD) {
+      const down = ter === T.STAIRD;
+      r(0, 0, 16, 16, th.floor[0]);
+      if (th.ladder) {
+        r(3, 1, 2, 14, th.step[2]);
+        r(11, 1, 2, 14, th.step[2]);
+        r(3, 3, 10, 2, th.step[1]);
+        r(3, 7, 10, 2, th.step[1]);
+        r(3, 11, 10, 2, th.step[1]);
+        r(4, 3, 8, 1, th.step[0]);
+        if (down) r(5, 5, 6, 6, ink);
+        else r(6, 1, 4, 2, th.step[0]);
+        return;
+      }
+      if (down) {
+        r(1, 1, 14, 14, th.step[1]);
+        r(2, 2, 12, 1, th.step[0]);
+        r(2, 13, 12, 1, th.step[2]);
+        r(4, 4, 8, 8, ink);
+        r(5, 5, 6, 6, '#0a0810');
+        r(6, 6, 2, 1, th.step[1]);
+      } else {
+        r(1, 11, 14, 4, th.step[2]);
+        r(1, 11, 14, 1, ink);
+        r(2, 7, 12, 4, th.step[1]);
+        r(2, 7, 12, 1, ink);
+        r(4, 3, 8, 4, th.step[0]);
+        r(4, 3, 8, 1, ink);
+        r(6, 1, 4, 2, '#fff6e0');
+      }
+      return;
+    }
+    r(0, 0, 16, 16, th.floor[n & 1 ? 0 : 1]);
+    r(0, 0, 8, 8, th.floor[0]);
+    r(8, 8, 8, 8, th.floor[0]);
+    r(0, 7, 16, 1, th.floor[2]);
+    r(7, 0, 1, 16, th.floor[2]);
+    if ((LH.gfx.depth || 1) >= 2 && (n === 2 || n === 5)) {
+      r(3, 4, 2, 7, shadeHex(th.floor[1], -18));
+      r(8, 9, 5, 2, shadeHex(th.floor[1], -18));
+    }
+    if ((LH.gfx.depth || 1) >= 4 && n === 0) r(11, 3, 2, 2, th.water);
+  }
+
   function drawTile(ctx, ter, x, y, frame, state, tx, ty) {
     const open = LH.passable(ter, state) && LH.TERRAIN[ter] && LH.TERRAIN[ter].gate;
     if (open) ter = T.ROAD;
     const px = x | 0, py = y | 0;
     const n = ((tx * 17) ^ (ty * 31) ^ (tx * ty)) & 7;
     const f = frame | 0;
+    const th = themeColors();
+    if (th && (ter === T.FLOOR || ter === T.WALL || ter === T.WATER || ter === T.STAIRU || ter === T.STAIRD || ter === T.PLATE)) {
+      drawThemedTile(ctx, ter, px, py, f, tx | 0, ty | 0, th);
+      return;
+    }
     function r(dx, dy, w, h, c) {
       ctx.fillStyle = c;
       ctx.fillRect(px + dx, py + dy, w, h);
@@ -390,16 +506,18 @@
     blit(ctx, rows, x | 0, (y | 0) + 16 - rows.length, !!flip, pal);
   }
 
+  /* Field cast: 16x16, one tile, about three colors plus a dark outline.
+     Side frames are drawn facing left. drawHero / drawNpc flip them when walking right,
+     so the face points the way the character moves. */
   const CHAR = {};
-  'khHiSsfeymTtuCcNnPpBbWwAaLlqroO'.split('').forEach(ch => { CHAR[ch] = 1; });
+  'khste'.split('').forEach(ch => { CHAR[ch] = 1; });
 
   function check(name, rows) {
     const bad = [];
-    if (!rows || !rows.length) bad.push(name + ' empty');
+    if (!rows || rows.length !== 16) bad.push(name + ' rows ' + (rows ? rows.length : 0));
     else {
-      const w = rows[0].length;
       for (let i = 0; i < rows.length; i++) {
-        if (rows[i].length !== w) bad.push(name + ' r' + i + ' len ' + rows[i].length + ' [' + rows[i] + ']');
+        if (rows[i].length !== 16) bad.push(name + ' r' + i + ' ' + rows[i].length + ' [' + rows[i] + ']');
         for (let c = 0; c < rows[i].length; c++) {
           const ch = rows[i][c];
           if (ch !== '.' && !CHAR[ch]) bad.push(name + ' r' + i + ' char ' + ch);
@@ -410,773 +528,1884 @@
     return rows;
   }
 
-  function pair(stand, walk) {
-    check('stand', stand);
-    check('walk', walk);
-    if (walk.length > stand.length) throw new Error('walk longer than stand');
-    const next = stand.slice();
-    const at = stand.length - walk.length;
-    for (let i = 0; i < walk.length; i++) next[at + i] = walk[i];
-    check('walked', next);
-    return [stand, next];
+  function pic(name, lines) { return check(name, lines); }
+
+  function pal(skin, hair, cloth) {
+    return { k: '#140c18', e: '#140c18', s: skin, h: hair, t: cloth };
   }
 
-  function poke(rows, x, y, ch) {
-    if (y < 0 || y >= rows.length) return;
-    const a = rows[y].split('');
-    if (x < 0 || x >= a.length) return;
-    a[x] = ch;
-    rows[y] = a.join('');
-  }
-
-  function humanPal(skin, hair, cloth, extra) {
-    return Object.assign({
-      k: '#140c18', e: '#f8f6f2', y: '#140c18', m: '#c05860',
-      b: '#4a3018', B: '#2a180e', w: '#d8dee8', W: '#7e8c9e',
-      n: '#f0d070', N: '#a07830', L: '#e09838', l: '#fff0b0',
-      a: '#ecd8b4', A: '#c4a47c', p: '#2c3854', P: '#1a2236',
-      r: '#c04048', q: '#3a8a44', c: '#5a3484', C: '#2c1648',
-      o: '#6a4424', O: '#3a2814'
-    }, skin, hair, cloth, extra || {});
-  }
-
-  const SKIN = [
-    { s: '#f0c4a0', S: '#c48464', f: '#ffe0c8' },
-    { s: '#e4b090', S: '#b47858', f: '#f6d0b4' },
-    { s: '#f6d2b4', S: '#d09878', f: '#ffe6d2' }
-  ];
-  const HAIR = {
-    brown: { h: '#c47a32', H: '#6a3818', i: '#f2c878' },
-    black: { h: '#3a3030', H: '#1a1414', i: '#6a5c58' },
-    auburn: { h: '#a84828', H: '#5c2414', i: '#e08848' },
-    white: { h: '#e4e0d8', H: '#a8a8b0', i: '#ffffff' },
-    gold: { h: '#e0b050', H: '#8a6418', i: '#f8e4a8' },
-    rose: { h: '#a83858', H: '#5c2038', i: '#e08098' }
+  const SK = ['#f0c8a0', '#e4b48c', '#f6d4b4'];
+  const HR = {
+    brown: '#a06028', black: '#2c2424', white: '#ece8e0', gold: '#e8b848',
+    auburn: '#a84830', rose: '#b04868', gray: '#b0b4be', steel: '#d8dce8'
   };
-  const CLOTH = {
-    green: { t: '#2e8a44', T: '#1a582c', u: '#7ed488' },
-    blue: { t: '#2c4e90', T: '#1a2c58', u: '#7090d8' },
-    red: { t: '#8e343c', T: '#501820', u: '#d47878' },
-    teal: { t: '#2a7a74', T: '#184844', u: '#74ccc0' },
-    brown: { t: '#7a5430', T: '#4a3018', u: '#c49864' },
-    purple: { t: '#5c387c', T: '#301848', u: '#a478cc' },
-    white: { t: '#e6e0d4', T: '#b4aca0', u: '#fff6ee' },
-    pink: { t: '#c45c78', T: '#7a304c', u: '#f0a4b4' },
-    olive: { t: '#5c6c34', T: '#343c1c', u: '#a4b468' },
-    navy: { t: '#243456', T: '#141c32', u: '#6880b0' },
-    rust: { t: '#8a4828', T: '#4c2814', u: '#d09058' }
+  const CL = {
+    green: '#3c8c44', blue: '#304888', red: '#a0343c', purple: '#683888',
+    white: '#e8e4d8', pink: '#d06880', brown: '#8a5a30', teal: '#2a7870',
+    navy: '#243050', olive: '#5c6c30', rust: '#a05830'
   };
 
-  function pals(list) {
-    return list.map(spec => humanPal(SKIN[spec.skin || 0], HAIR[spec.hair], CLOTH[spec.cloth], spec.extra));
-  }
+  /* Hero. Sword is the dark line on his left. Cape reads as the wide tunic. */
+  const HERO_D = pic('hero-d', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    '.khsseessehk....',
+    '.khssssssshk....',
+    '..ksssssssk.....',
+    '..kttttttttk....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..kttttttttk....',
+    '..kttk..kttk....',
+    '..kttk..kttk....',
+    '..kkk....kkk....',
+    '...k......k.....',
+    '..kk......kk....',
+    '...k......k.....'
+  ]);
+  const HERO_DW = pic('hero-dw', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    '.khsseessehk....',
+    '.khssssssshk....',
+    '..ksssssssk.....',
+    '..kttttttttk....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..kttttttttk....',
+    '..kttk..........',
+    '..kttk..kttk....',
+    '..kkk...kttk....',
+    '..........kkk...',
+    '..kk......kk....',
+    '..........k.....'
+  ]);
+  /* Drawn facing left: hair and face sit on the left. Flipped when the hero walks right. */
+  const HERO_S = pic('hero-s', [
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshk.......',
+    '...kssssk.......',
+    '..ktttttk.......',
+    '.kttttttk.......',
+    '.ktttttk........',
+    '..ktttk.........',
+    '..ktk.ktk.......',
+    '..kk...kk.......',
+    '..k....kk.......',
+    '.kk....k........',
+    '.k.....kk.......',
+    'kk.....k........'
+  ]);
+  const HERO_SW = pic('hero-sw', [
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshk.......',
+    '...kssssk.......',
+    '..ktttttk.......',
+    '.kttttttk.......',
+    '.ktttttk........',
+    '...kttk.........',
+    '..ktk..ktk......',
+    '..kk....kk......',
+    '..k.....kk......',
+    '.kk.....k.......',
+    '.k......kk......',
+    'kk......k.......'
+  ]);
+  const HERO_U = pic('hero-u', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '..khhhhhhhk.....',
+    '..kttttttttk....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..kttttttttk....',
+    '..kttk..kttk....',
+    '..kttk..kttk....',
+    '..kkk....kkk....',
+    '...k......k.....',
+    '..kk......kk....',
+    '...k......k.....'
+  ]);
+  const HERO_UW = pic('hero-uw', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '..khhhhhhhk.....',
+    '..kttttttttk....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..kttttttttk....',
+    '......kttk......',
+    '..kttk..kttk....',
+    '..kttk...kkk....',
+    '..kkk...........',
+    '..kk......kk....',
+    '..k.............'
+  ]);
 
-  /* Feet stay on the last row. A walk frame lifts one boot and leaves the other down. */
-  const PANTS_W = [
-    '...kpp....pk....',
-    '...kPP....Pk....',
-    '....bb....b.....',
-    '....kk...bb.....',
-    '........kk......'
-  ];
-  const PANTS_SW = [
-    '..kpp...pk......',
-    '..kPP...Pk......',
-    '...bb...bb......',
-    '...kk...kk......',
-    '.......kk.......'
-  ];
-  const GOWN_W = [
-    '..ktt....tk.....',
-    '..kTT....Tk.....',
-    '...tt....t......',
-    '...kk...tt......',
-    '........kk......'
-  ];
-  const GOWN_SW = [
-    '..ktt..tk.......',
-    '..kTT..Tk.......',
-    '...tt..t........',
-    '...kk..tt.......',
-    '.......kk.......'
-  ];
-  const ARMOR_W = [
-    '...kww....wk....',
-    '...kWW....Wk....',
-    '....ww....w.....',
-    '....kk...ww.....',
-    '........kk......'
-  ];
-  const ARMOR_SW = [
-    '..kww...wk......',
-    '..kWW...Wk......',
-    '...ww...ww......',
-    '...kk...kk......',
-    '.......kk.......'
-  ];
-
-  const MAN_D = check('man-d', [
-    '................',
-    '......kkkk......',
-    '.....kHHHHk.....',
-    '....khiiiHk.....',
-    '....kHssssHk....',
-    '...kHseyseyHk...',
-    '....kHssssHk....',
-    '....ksSmmSsk....',
-    '.....kssssk.....',
-    '....kttttttk....',
-    '..kttTttttTttk..',
-    '..kttTuuuuTttk..',
-    '..kt.TnnnT.tk...',
-    '...k.TttttT.k...',
-    '....kp....pk....',
-    '....kP....Pk....',
-    '.....b....b.....',
-    '.....bb..bb.....',
-    '.....kk..kk.....'
+  const MAN_D = pic('man-d', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khssssshk.....',
+    '..khsseeshk.....',
+    '..khssssshk.....',
+    '...ksssssk......',
+    '..ktttttttk.....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..ktttttttk.....',
+    '..kttk..kttk....',
+    '..kttk..kttk....',
+    '..kkk....kkk....',
+    '...k......k.....',
+    '..kk......kk....',
+    '...k......k.....'
   ]);
-  const MAN_S = check('man-s', [
-    '................',
-    '.....kkkk.......',
-    '....kHHHHk......',
-    '....khiHHHk.....',
-    '....ksssHHk.....',
-    '....kseyHHk.....',
-    '....ksssHHk.....',
-    '....ksmssk......',
-    '.....ksssk......',
-    '....kttttk......',
-    '...kTtttttk.....',
-    '...kTuuuttk.....',
-    '...kTtnnttk.....',
-    '...kt.tttk......',
-    '...kp..pk.......',
-    '...kP..Pk.......',
-    '....b..bb.......',
-    '....b..bb.......',
-    '....k..kk.......'
+  const MAN_DW = pic('man-dw', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khssssshk.....',
+    '..khsseeshk.....',
+    '..khssssshk.....',
+    '...ksssssk......',
+    '..ktttttttk.....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..ktttttttk.....',
+    '..kttk..........',
+    '..kttk..kttk....',
+    '..kkk...kttk....',
+    '..........kkk...',
+    '..kk......kk....',
+    '..........k.....'
   ]);
-  const MAN_U = check('man-u', [
-    '................',
-    '......kkkk......',
-    '.....kHHHHk.....',
-    '....kHHHHHHk....',
-    '....kHHHHHHk....',
-    '....khiiiihk....',
-    '....kHHHHHHk....',
-    '.....kHHHHk.....',
-    '......kkkk......',
-    '....kttttttk....',
-    '..kttTttttTttk..',
-    '..kttTuuuuTttk..',
-    '..kt.TttttT.tk..',
-    '...k.TttttT.k...',
-    '....kp....pk....',
-    '....kP....Pk....',
-    '.....b....b.....',
-    '.....bb..bb.....',
-    '.....kk..kk.....'
-  ]);
-
-  const WOMAN_D = check('woman-d', [
-    '................',
-    '.....kkkkkk.....',
-    '....kHHHHHHk....',
-    '....khiiiihk....',
-    '....khsssshk....',
-    '...khseyseyhk...',
-    '....khsssshk....',
-    '....khsmmshk....',
-    '....kHHssHHk....',
-    '....kttttttk....',
-    '..kttTuuuuTttk..',
-    '..kttTttttTttk..',
-    '...kTttttttTk...',
-    '..kkTttttttTkk..',
-    '..kt........tk..',
-    '..kT........Tk..',
-    '...t........t...',
-    '...tt......tt...',
-    '...kk......kk...'
-  ]);
-  const WOMAN_S = check('woman-s', [
-    '................',
+  const MAN_S = pic('man-s', [
     '....kkkkkk......',
-    '...kHHHHHk......',
-    '...khiiHHHk.....',
-    '...kHssHHHk.....',
-    '...kHseyHHk.....',
-    '...kHssHHHk.....',
-    '...kHsmmHk......',
-    '...kHHHssk......',
-    '....kttttk......',
-    '...kTtttttk.....',
-    '...kTuuuttk.....',
-    '...kTtttttk.....',
-    '..kTTtttttTk....',
-    '..kt.....tk.....',
-    '..kT.....Tk.....',
-    '...t.....t......',
-    '...tt...tt......',
-    '...kk...kk......'
+    '...khhhhhk......',
+    '...kssshhk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...kttttk.......',
+    '..ktttttk.......',
+    '..kttttk........',
+    '...kttk.........',
+    '...kt.ktk.......',
+    '...k...kk.......',
+    '..kk....k.......',
+    '..k.....kk......',
+    '.kk.....k.......',
+    '.k......k.......'
   ]);
-  const WOMAN_U = check('woman-u', [
-    '................',
-    '.....kkkkkk.....',
-    '....kHHHHHHk....',
-    '....khHHHHhk....',
-    '....khiHHHihk...',
-    '....khiiiiihk...',
-    '....kHHHHHHHk...',
-    '....kHHHHHHk....',
-    '.....kHHHHk.....',
-    '....kttttttk....',
-    '..kttTuuuuTttk..',
-    '..kttTttttTttk..',
-    '...kTttttttTk...',
-    '..kkTttttttTkk..',
-    '..kt........tk..',
-    '..kT........Tk..',
-    '...t........t...',
-    '...tt......tt...',
-    '...kk......kk...'
-  ]);
-
-  const CHILD_D = check('child-d', [
-    '................',
-    '................',
-    '.....kkkkkk.....',
-    '....kHHHHHHk....',
-    '....khiiiihk....',
-    '...kHseyseyHk...',
-    '....kHssssHk....',
-    '....ksSmmSsk....',
-    '.....kttttk.....',
-    '....kTuuuuTk....',
-    '....kTttttTk....',
-    '....kp....pk....',
-    '.....b....b.....',
-    '.....kk..kk.....',
-    '................',
-    '................'
-  ]);
-  const CHILD_S = check('child-s', [
-    '................',
-    '................',
-    '....kkkkk.......',
-    '...kHHHHk.......',
-    '...khiHHHk......',
-    '...kseyHHk......',
-    '...ksssHk.......',
-    '....ksmk........',
+  const MAN_SW = pic('man-sw', [
+    '....kkkkkk......',
+    '...khhhhhk......',
+    '...kssshhk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...kttttk.......',
+    '..ktttttk.......',
+    '..kttttk........',
     '....kttk........',
-    '...kTuuTk.......',
-    '...kTttTk.......',
-    '...kp.pk........',
-    '....b.bb........',
-    '....k.kk........',
-    '................',
-    '................'
+    '...ktk.ktk......',
+    '...kk...k.......',
+    '..k.....kk......',
+    '..kk.....k......',
+    '.k......kk......',
+    '.k.......k......'
   ]);
-  const CHILD_U = check('child-u', [
-    '................',
-    '................',
+  const MAN_U = pic('man-u', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '...khhhhhk......',
+    '..ktttttttk.....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..ktttttttk.....',
+    '..kttk..kttk....',
+    '..kttk..kttk....',
+    '..kkk....kkk....',
+    '...k......k.....',
+    '..kk......kk....',
+    '...k......k.....'
+  ]);
+  const MAN_UW = pic('man-uw', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '...khhhhhk......',
+    '..ktttttttk.....',
+    '.ktttttttttk....',
+    '.ktttttttttk....',
+    '..ktttttttk.....',
+    '......kttk......',
+    '..kttk..kttk....',
+    '..kttk...kkk....',
+    '..kkk...........',
+    '..kk......kk....',
+    '..k.............'
+  ]);
+
+  /* Long hair down the sides, one flared dress, no split legs. */
+  const WOMAN_D = pic('woman-d', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    'khhsseesseshhk..',
+    '.khssssssshk....',
+    'h.ksssssssk..h..',
+    'hkkttttttttkkh..',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..ktttttttttk...',
+    '..ktttttttttk...',
+    '...ktttttttk....',
+    '...ktttttttk....',
+    '....ktttttk.....',
+    '....kktttkk.....',
+    '.....kkkkkk.....'
+  ]);
+  const WOMAN_DW = pic('woman-dw', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    'khhsseesseshhk..',
+    '.khssssssshk....',
+    'h.ksssssssk..h..',
+    'hkkttttttttkkh..',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '...ktttttttk....',
+    '...kttttttttk...',
+    '....kttttttk....',
+    '....kktttkk.....',
     '.....kkkkkk.....',
-    '....kHHHHHHk....',
-    '....kHHHHHHk....',
-    '....khiiiihk....',
-    '....kHHHHHHk....',
-    '.....kHHHHk.....',
-    '.....kttttk.....',
-    '....kTuuuuTk....',
-    '....kTttttTk....',
-    '....kp....pk....',
-    '.....b....b.....',
-    '.....kk..kk.....',
-    '................',
-    '................'
+    '......kkkk......'
   ]);
-  const CHILD_W = [
-    '...kpp....pk....',
-    '....bb....b.....',
-    '....kk...bb.....',
-    '........kk......'
-  ];
-  const CHILD_SW = [
-    '..kpp..pk.......',
-    '...bb..bb.......',
-    '...kk..kk.......',
-    '.......kk.......'
-  ];
-
-  const GUARD_D = check('guard-d', [
-    '...............W',
-    '......kkkk.....W',
-    '.....kWWWWk....W',
-    '....kWwwwwWk...w',
-    '....kWssssWk....',
-    '...kWseyseyWk...',
-    '....kWssssWk....',
-    '....ksSmmSsk....',
-    '.....kssssk.....',
-    '....kwwwwwwk....',
-    '..kwWWwwwwWWwk..',
-    '..kwWWuuuuWWwk..',
-    '..kw.WnnnW.wk...',
-    '...k.WwwwwW.k...',
-    '....kw....wk....',
-    '....kW....Wk....',
-    '.....w....w.....',
-    '.....ww..ww.....',
-    '.....kk..kk.....'
+  const WOMAN_S = pic('woman-s', [
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshhk......',
+    'h.ksssshk.......',
+    'hkttttttk.......',
+    '.kttttttk.......',
+    '.kttttttk.......',
+    '..ktttttk.......',
+    '...ktttk........',
+    '...ktttk........',
+    '....kttk........',
+    '....kttk........',
+    '....kkkk........',
+    '.....kk.........'
   ]);
-  const GUARD_S = check('guard-s', [
-    '...............W',
-    '.....kkkk......W',
-    '....kWWWWk.....W',
-    '....kWwWWWk....w',
-    '....ksssWWk.....',
-    '....kseyWWk.....',
-    '....ksssWWk.....',
-    '....ksmwsk......',
-    '.....ksssk......',
-    '...kkwwwwk......',
-    '..kWWwwwwwk.....',
-    '..kWWuuuwWk.....',
-    '..kWWnnnwWk.....',
-    '...kWwwwwk......',
-    '...kw..wk.......',
-    '...kW..Wk.......',
-    '....w..ww.......',
-    '....w..ww.......',
-    '....k..kk.......'
+  const WOMAN_SW = pic('woman-sw', [
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshhk......',
+    'h.ksssshk.......',
+    'hktttttk........',
+    '.kttttttk.......',
+    '.kttttttk.......',
+    '..ktttttk.......',
+    '...kttttk.......',
+    '....kttk........',
+    '....kttk........',
+    '.....ktk........',
+    '.....kkk........',
+    '......kk........'
   ]);
-  const GUARD_U = check('guard-u', [
-    '...............W',
-    '......kkkk.....W',
-    '.....kWWWWk....W',
-    '....kWWWWWWk...w',
-    '....kWWWWWWk....',
-    '....kWwwwwwk....',
-    '....kWWWWWWk....',
-    '.....kWWWWk.....',
-    '......kkkk......',
-    '....kwwwwwwk....',
-    '..kwWWwwwwWWwk..',
-    '..kwWWuuuuWWwk..',
-    '..kw.WwwwwW.wk..',
-    '...k.WwwwwW.k...',
-    '....kw....wk....',
-    '....kW....Wk....',
-    '.....w....w.....',
-    '.....ww..ww.....',
-    '.....kk..kk.....'
+  const WOMAN_U = pic('woman-u', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    'khhhhhhhhhhhhk..',
+    '.khhhhhhhhhk....',
+    'h.khhhhhhhk..h..',
+    'hkkttttttttkkh..',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..ktttttttttk...',
+    '..ktttttttttk...',
+    '...ktttttttk....',
+    '...ktttttttk....',
+    '....ktttttk.....',
+    '....kktttkk.....',
+    '.....kkkkkk.....'
   ]);
-
-  const HERO_D = check('hero-d', [
-    '.......kk.......',
-    '......kHHk......',
-    '.....khiihk.....',
-    '....kHiiiHHk....',
-    '....kHssssHk....',
-    '...kHseyseyHk...',
-    '....kHssssHk....',
-    '....ksSmmSsk....',
-    '.....kssssk.....',
+  const WOMAN_UW = pic('woman-uw', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    'khhhhhhhhhhhhk..',
+    '.khhhhhhhhhk....',
+    'h.khhhhhhhk..h..',
+    'hkkttttttttkkh..',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '...ktttttttk....',
+    '...kttttttttk...',
     '....kttttttk....',
-    '..kcCttttttCck..',
-    '..kcCtuuuuTCck..',
-    '..kcCtTnnTtCck..',
-    '..kc.tLLtt.ck...',
-    '..k..tlltt..k...',
-    '..kw......wpk...',
-    '...kw....wPk....',
-    '....kp....b.....',
-    '....kP...bb.....',
-    '.....b...kk.....',
-    '.....bb.........',
+    '....kktttkk.....',
+    '.....kkkkkk.....',
+    '......kkkk......'
+  ]);
+
+  /* Big round head, stubby body, feet still on the bottom row. */
+  const CHILD_D = pic('child-d', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    'khhsseessehhk...',
+    '.khssssssshk....',
+    '.khssssssshk....',
+    '..ksssssssk.....',
+    '...kkkkkkk......',
+    '..ktttttttk.....',
+    '..ktttttttk.....',
+    '...ktttttk......',
+    '...ktttttk......',
+    '....kt..tk......',
+    '....kt..tk......',
+    '....kk..kk......',
+    '....k....k......'
+  ]);
+  const CHILD_DW = pic('child-dw', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    'khhsseessehhk...',
+    '.khssssssshk....',
+    '.khssssssshk....',
+    '..ksssssssk.....',
+    '...kkkkkkk......',
+    '..ktttttttk.....',
+    '..ktttttttk.....',
+    '...ktttttk......',
+    '....kttk........',
+    '....kt.ktk......',
+    '....k...tk......',
+    '....k...kk......',
+    '........k.......'
+  ]);
+  const CHILD_S = pic('child-s', [
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshhk......',
+    '..ksssshk.......',
+    '...ksssk........',
+    '...kkkk.........',
+    '..kttttk........',
+    '..kttttk........',
+    '...kttk.........',
+    '...kttk.........',
+    '....ktk.........',
+    '....k.k.........',
+    '....kkk.........',
+    '.....k..........'
+  ]);
+  const CHILD_SW = pic('child-sw', [
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshhk......',
+    '..ksssshk.......',
+    '...ksssk........',
+    '...kkkk.........',
+    '..kttttk........',
+    '..kttttk........',
+    '....kttk........',
+    '...kt.ktk.......',
+    '...k...k........',
+    '...kk..k........',
+    '..k....k........',
+    '..k.............'
+  ]);
+  const CHILD_U = pic('child-u', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    'khhhhhhhhhhhk...',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '..khhhhhhhk.....',
+    '...kkkkkkk......',
+    '..ktttttttk.....',
+    '..ktttttttk.....',
+    '...ktttttk......',
+    '...ktttttk......',
+    '....kt..tk......',
+    '....kt..tk......',
+    '....kk..kk......',
+    '....k....k......'
+  ]);
+  const CHILD_UW = pic('child-uw', [
+    '..kkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    'khhhhhhhhhhhk...',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    '..khhhhhhhk.....',
+    '...kkkkkkk......',
+    '..ktttttttk.....',
+    '..ktttttttk.....',
+    '...ktttttk......',
+    '....kttk........',
+    '....kt.ktk......',
+    '....k...tk......',
+    '....k...kk......',
+    '........k.......'
+  ]);
+
+  /* Helm, visor slit, spear along the right edge. */
+  const GUARD_D = pic('guard-d', [
+    '..kkkkkkkkkk...k',
+    '.khhhhhhhhhk...k',
+    '.khssssssshk...k',
+    '.khsskssskhk...k',
+    '.khssssssshk...k',
+    '..ksssssssk....k',
+    '.ktttttttttk...k',
+    'ktttttttttttk..k',
+    'ktttttttttttk..k',
+    '.ktttttttttk...k',
+    '..kttk..kttk...k',
+    '..kttk..kttk...k',
+    '..kkk....kkk...k',
+    '...k......k....k',
+    '..kk......kk...k',
+    '...k......k....k'
+  ]);
+  const GUARD_DW = pic('guard-dw', [
+    '..kkkkkkkkkk...k',
+    '.khhhhhhhhhk...k',
+    '.khssssssshk...k',
+    '.khsskssskhk...k',
+    '.khssssssshk...k',
+    '..ksssssssk....k',
+    '.ktttttttttk...k',
+    'ktttttttttttk..k',
+    'ktttttttttttk..k',
+    '.ktttttttttk...k',
+    '..kttk.........k',
+    '..kttk..kttk...k',
+    '..kkk...kttk...k',
+    '..........kkk..k',
+    '..kk......kk...k',
+    '..........k....k'
+  ]);
+  const GUARD_S = pic('guard-s', [
+    '...kkkkkkk.....k',
+    '..khhhhhhk.....k',
+    '..ksssshhk.....k',
+    '..ksskshhk.....k',
+    '..ksssshk......k',
+    '...ksssk.......k',
+    '..ktttttk......k',
+    '.kttttttk......k',
+    '.ktttttk.......k',
+    '..ktttk........k',
+    '..ktk.ktk......k',
+    '..kk...kk......k',
+    '..k....kk......k',
+    '.kk....k.......k',
+    '.k.....kk......k',
+    'kk.....k.......k'
+  ]);
+  const GUARD_SW = pic('guard-sw', [
+    '...kkkkkkk.....k',
+    '..khhhhhhk.....k',
+    '..ksssshhk.....k',
+    '..ksskshhk.....k',
+    '..ksssshk......k',
+    '...ksssk.......k',
+    '..ktttttk......k',
+    '.kttttttk......k',
+    '.ktttttk.......k',
+    '...kttk........k',
+    '..ktk.ktk......k',
+    '..kk...kk......k',
+    '..k....kk......k',
+    '.kk....k.......k',
+    '.k.....kk......k',
+    'kk.....k.......k'
+  ]);
+  const GUARD_U = pic('guard-u', [
+    '..kkkkkkkkkk...k',
+    '.khhhhhhhhhk...k',
+    '.khhhhhhhhhk...k',
+    '.khhhhhhhhhk...k',
+    '.khhhhhhhhhk...k',
+    '..khhhhhhhk....k',
+    '.ktttttttttk...k',
+    'ktttttttttttk..k',
+    'ktttttttttttk..k',
+    '.ktttttttttk...k',
+    '..kttk..kttk...k',
+    '..kttk..kttk...k',
+    '..kkk....kkk...k',
+    '...k......k....k',
+    '..kk......kk...k',
+    '...k......k....k'
+  ]);
+  const GUARD_UW = pic('guard-uw', [
+    '..kkkkkkkkkk...k',
+    '.khhhhhhhhhk...k',
+    '.khhhhhhhhhk...k',
+    '.khhhhhhhhhk...k',
+    '.khhhhhhhhhk...k',
+    '..khhhhhhhk....k',
+    '.ktttttttttk...k',
+    'ktttttttttttk..k',
+    'ktttttttttttk..k',
+    '.ktttttttttk...k',
+    '......kttk.....k',
+    '..kttk..kttk...k',
+    '..kttk...kkk...k',
+    '..kkk..........k',
+    '..kk......kk...k',
+    '..k............k'
+  ]);
+
+  /* Brimmed cap and a round belly. */
+  const MERC_D = pic('merc-d', [
+    '...kkkkkkkk.....',
+    '..kttttttttk....',
+    '.kkhhhhhhhhkk...',
+    '..khsssssshk....',
+    '..khsseesshk....',
+    '..khsssssshk....',
+    '...kssssssk.....',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttk...kttk...',
+    '..kkk.....kkk...',
+    '...k.......k....',
+    '..kk.......kk...',
+    '...k.......k....'
+  ]);
+  const MERC_DW = pic('merc-dw', [
+    '...kkkkkkkk.....',
+    '..kttttttttk....',
+    '.kkhhhhhhhhkk...',
+    '..khsssssshk....',
+    '..khsseesshk....',
+    '..khsssssshk....',
+    '...kssssssk.....',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttk..........',
+    '..kkk....kttk...',
+    '..........kkk...',
+    '..kk.......kk...',
+    '...........k....'
+  ]);
+  const MERC_S = pic('merc-s', [
+    '....kkkkkkk.....',
+    '...kttttttk.....',
+    '..kkhhhhhkk.....',
+    '...ksssshk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...ktttttk......',
+    '..kttttttk......',
+    '..ktttttk.......',
+    '...ktttk........',
+    '...kt.ktk.......',
+    '...k...kk.......',
+    '..kk....k.......',
+    '..k.....kk......',
+    '.kk.....k.......'
+  ]);
+  const MERC_SW = pic('merc-sw', [
+    '....kkkkkkk.....',
+    '...kttttttk.....',
+    '..kkhhhhhkk.....',
+    '...ksssshk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...ktttttk......',
+    '..kttttttk......',
+    '..ktttttk.......',
+    '....kttk........',
+    '...ktk.ktk......',
+    '...kk...k.......',
+    '..k.....kk......',
+    '..kk.....k......',
+    '.k......kk......'
+  ]);
+  const MERC_U = pic('merc-u', [
+    '...kkkkkkkk.....',
+    '..kttttttttk....',
+    '.kkhhhhhhhhkk...',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '...khhhhhk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttk...kttk...',
+    '..kkk.....kkk...',
+    '...k.......k....',
+    '..kk.......kk...',
+    '...k.......k....'
+  ]);
+  const MERC_UW = pic('merc-uw', [
+    '...kkkkkkkk.....',
+    '..kttttttttk....',
+    '.kkhhhhhhhhkk...',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '...khhhhhk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '.......kttk.....',
+    '..kttk....kkk...',
+    '..kkk...........',
+    '..kk.......kk...',
+    '..k.............'
+  ]);
+
+  /* Wide host, cloth over one arm. */
+  const INN_D = pic('inn-d', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khssssshk.....',
+    '.kkhsseeshkk....',
+    '..khssssshk.....',
+    '...ksssssk......',
+    '.kkttttttttkk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '.kttttttttttk...',
+    '..kttk...kttk...',
+    '..kttk...kttk...',
+    '..kkk.....kkk...',
+    '...k.......k....',
+    '..kk.......kk...',
+    '...k.......k....'
+  ]);
+  const INN_DW = pic('inn-dw', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khssssshk.....',
+    '.kkhsseeshkk....',
+    '..khssssshk.....',
+    '...ksssssk......',
+    '.kkttttttttkk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '.kttttttttttk...',
+    '..kttk..........',
+    '..kttk...kttk...',
+    '..kkk....kttk...',
+    '..........kkk...',
+    '..kk.......kk...',
+    '...........k....'
+  ]);
+  const INN_S = pic('inn-s', [
+    '....kkkkkk......',
+    '...khhhhhk......',
+    '...kssshhk......',
+    '..kkseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '..kttttttk......',
+    '.ktttttttk......',
+    '.kttttttk.......',
+    '..kttttk........',
+    '...kt.ktk.......',
+    '...k...kk.......',
+    '..kk....k.......',
+    '..k.....kk......',
+    '.kk.....k.......',
+    '.k......k.......'
+  ]);
+  const INN_SW = pic('inn-sw', [
+    '....kkkkkk......',
+    '...khhhhhk......',
+    '...kssshhk......',
+    '..kkseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '..kttttttk......',
+    '.ktttttttk......',
+    '.kttttttk.......',
+    '...ktttk........',
+    '..ktk.ktk.......',
+    '..kk...k........',
+    '.k.....kk.......',
+    '.kk.....k.......',
+    'k......kk.......',
+    'k.......k.......'
+  ]);
+  const INN_U = pic('inn-u', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '.kkhhhhhhhhkk...',
+    '..khhhhhhhk.....',
+    '...khhhhhk......',
+    '.kkttttttttkk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '.kttttttttttk...',
+    '..kttk...kttk...',
+    '..kttk...kttk...',
+    '..kkk.....kkk...',
+    '...k.......k....',
+    '..kk.......kk...',
+    '...k.......k....'
+  ]);
+  const INN_UW = pic('inn-uw', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '.kkhhhhhhhhkk...',
+    '..khhhhhhhk.....',
+    '...khhhhhk......',
+    '.kkttttttttkk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '.kttttttttttk...',
+    '.......kttk.....',
+    '..kttk...kttk...',
+    '..kttk....kkk...',
+    '..kkk...........',
+    '..kk.......kk...',
+    '..k.............'
+  ]);
+
+  /* Bald crown, beard, staff on the left. */
+  const ELDER_D = pic('elder-d', [
+    'k...kkkkkk......',
+    'k..kssssssk.....',
+    'k..khsssshk.....',
+    'k..khsseehk.....',
+    'k..khsssshk.....',
+    'k...khhhhkk.....',
+    'k..kkhhhhkk.....',
+    'k.kttttttttk....',
+    'k.kttttttttk....',
+    'k..ktttttttk....',
+    'k..kttk..kttk...',
+    'k..kttk..kttk...',
+    'k..kkk....kkk...',
+    'k...k......k....',
+    'k..kk......kk...',
+    'k...k......k....'
+  ]);
+  const ELDER_DW = pic('elder-dw', [
+    'k...kkkkkk......',
+    'k..kssssssk.....',
+    'k..khsssshk.....',
+    'k..khsseehk.....',
+    'k..khsssshk.....',
+    'k...khhhhkk.....',
+    'k..kkhhhhkk.....',
+    'k.kttttttttk....',
+    'k.kttttttttk....',
+    'k..ktttttttk....',
+    'k..kttk.........',
+    'k..kttk..kttk...',
+    'k..kkk...kttk...',
+    'k..........kkk..',
+    'k..kk......kk...',
+    'k..........k....'
+  ]);
+  const ELDER_S = pic('elder-s', [
+    'k...kkkkk.......',
+    'k..kssssk.......',
+    'k..ksshhk.......',
+    'k..kseehk.......',
+    'k..ksshk........',
+    'k...khhk........',
+    'k..kkhhk........',
+    'k.kttttk........',
+    'k.kttttk........',
+    'k..ktttk........',
+    'k..kt.ktk.......',
+    'k..kk..kk.......',
+    'k..k....k.......',
+    'k.kk....kk......',
+    'k.k......k......',
+    'kk.......k......'
+  ]);
+  const ELDER_SW = pic('elder-sw', [
+    'k...kkkkk.......',
+    'k..kssssk.......',
+    'k..ksshhk.......',
+    'k..kseehk.......',
+    'k..ksshk........',
+    'k...khhk........',
+    'k..kkhhk........',
+    'k.kttttk........',
+    'k.kttttk........',
+    'k...kttk........',
+    'k..ktk.ktk......',
+    'k..kk...kk......',
+    'k..k.....k......',
+    'k.kk.....k......',
+    'k.k......kk.....',
+    'kk........k.....'
+  ]);
+  const ELDER_U = pic('elder-u', [
+    'k...kkkkkk......',
+    'k..kssssssk.....',
+    'k..khsssshk.....',
+    'k..khsssshk.....',
+    'k..khsssshk.....',
+    'k...khhhhkk.....',
+    'k..kkhhhhkk.....',
+    'k.kttttttttk....',
+    'k.kttttttttk....',
+    'k..ktttttttk....',
+    'k..kttk..kttk...',
+    'k..kttk..kttk...',
+    'k..kkk....kkk...',
+    'k...k......k....',
+    'k..kk......kk...',
+    'k...k......k....'
+  ]);
+  const ELDER_UW = pic('elder-uw', [
+    'k...kkkkkk......',
+    'k..kssssssk.....',
+    'k..khsssshk.....',
+    'k..khsssshk.....',
+    'k..khsssshk.....',
+    'k...khhhhkk.....',
+    'k..kkhhhhkk.....',
+    'k.kttttttttk....',
+    'k.kttttttttk....',
+    'k..ktttttttk....',
+    'k......kttk.....',
+    'k..kttk..kttk...',
+    'k..kttk...kkk...',
+    'k..kkk..........',
+    'k..kk......kk...',
+    'k..k............'
+  ]);
+
+  /* Robe to the floor, a dark stole down the middle. */
+  const PRIEST_D = pic('priest-d', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khssssshk.....',
+    '..khsseeshk.....',
+    '..khssssshk.....',
+    '...ksssssk......',
+    '..kttttttttk....',
+    '.kttttkkttttk...',
+    '.kttttkkttttk...',
+    '.kttttkkttttk...',
+    '..ktttkktttk....',
+    '..kttttttttk....',
+    '...kttttttk.....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......'
+  ]);
+  const PRIEST_DW = pic('priest-dw', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khssssshk.....',
+    '..khsseeshk.....',
+    '..khssssshk.....',
+    '...ksssssk......',
+    '..kttttttttk....',
+    '.kttttkkttttk...',
+    '.kttttkkttttk...',
+    '.ktttkkttttk....',
+    '..kttkkttttk....',
+    '...ktttttttk....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......',
+    '.....kkkk.......'
+  ]);
+  const PRIEST_S = pic('priest-s', [
+    '....kkkkkk......',
+    '...khhhhhk......',
+    '...kssshhk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...ktttttk......',
+    '..kttktttk......',
+    '..kttktttk......',
+    '..kttkttk.......',
+    '...ktttk........',
+    '...ktttk........',
+    '....kttk........',
+    '....kttk........',
+    '....kkkk........',
+    '.....kk.........'
+  ]);
+  const PRIEST_SW = pic('priest-sw', [
+    '....kkkkkk......',
+    '...khhhhhk......',
+    '...kssshhk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...kttttk.......',
+    '..kttktttk......',
+    '..kttktttk......',
+    '..kttkttk.......',
+    '...kttttk.......',
+    '....kttk........',
+    '....kttk........',
+    '.....ktk........',
+    '.....kkk........',
+    '......kk........'
+  ]);
+  const PRIEST_U = pic('priest-u', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '...khhhhhk......',
+    '..kttttttttk....',
+    '.kttttkkttttk...',
+    '.kttttkkttttk...',
+    '.kttttkkttttk...',
+    '..ktttkktttk....',
+    '..kttttttttk....',
+    '...kttttttk.....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......'
+  ]);
+  const PRIEST_UW = pic('priest-uw', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '..khhhhhhhk.....',
+    '...khhhhhk......',
+    '..kttttttttk....',
+    '.kttttkkttttk...',
+    '.kttttkkttttk...',
+    '.ktttkkttttk....',
+    '..kttkkttttk....',
+    '...ktttttttk....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......',
+    '.....kkkk.......'
+  ]);
+
+  /* Three-point crown and a wide gown. */
+  const QUEEN_D = pic('queen-d', [
+    '..k..k..k..k....',
+    '.kkkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    'khhsseessehhk...',
+    '.khssssssshk....',
+    '..ksssssssk.....',
+    '.kttttttttttk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttttttttk....',
+    '...kttttttk.....',
+    '...kkkkkkkk.....',
+    '....kkkkkk......'
+  ]);
+  const QUEEN_DW = pic('queen-dw', [
+    '..k..k..k..k....',
+    '.kkkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khssssssshk....',
+    'khhsseessehhk...',
+    '.khssssssshk....',
+    '..ksssssssk.....',
+    '.kttttttttttk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '..kttttttttk....',
+    '..ktttttttttk...',
+    '...ktttttttk....',
+    '...kkkkkkkk.....',
+    '....kkkkkk......',
+    '.....kkkk.......'
+  ]);
+  const QUEEN_S = pic('queen-s', [
+    '....k..kk.......',
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshk.......',
+    '...ksssk........',
+    '..ktttttk.......',
+    '.ktttttttk......',
+    '.kttttttk.......',
+    '..ktttttk.......',
+    '...ktttk........',
+    '...ktttk........',
+    '....kttk........',
+    '....kkkk........',
+    '.....kk.........'
+  ]);
+  const QUEEN_SW = pic('queen-sw', [
+    '....k..kk.......',
+    '...kkkkkkk......',
+    '..khhhhhhk......',
+    '..ksssshhk......',
+    '..ksseehhk......',
+    '..ksssshk.......',
+    '...ksssk........',
+    '..kttttk........',
+    '.ktttttttk......',
+    '.kttttttk.......',
+    '..ktttttk.......',
+    '...kttttk.......',
+    '....kttk........',
+    '....kttk........',
+    '.....kkk........',
+    '......kk........'
+  ]);
+  const QUEEN_U = pic('queen-u', [
+    '..k..k..k..k....',
+    '.kkkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    'khhhhhhhhhhhk...',
+    '.khhhhhhhhhk....',
+    '..khhhhhhhk.....',
+    '.kttttttttttk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttttttttk....',
+    '...kttttttk.....',
+    '...kkkkkkkk.....',
+    '....kkkkkk......'
+  ]);
+  const QUEEN_UW = pic('queen-uw', [
+    '..k..k..k..k....',
+    '.kkkkkkkkkkk....',
+    '.khhhhhhhhhk....',
+    '.khhhhhhhhhk....',
+    'khhhhhhhhhhhk...',
+    '.khhhhhhhhhk....',
+    '..khhhhhhhk.....',
+    '.kttttttttttk...',
+    'kttttttttttttk..',
+    'kttttttttttttk..',
+    '..kttttttttk....',
+    '..ktttttttttk...',
+    '...ktttttttk....',
+    '...kkkkkkkk.....',
+    '....kkkkkk......',
+    '.....kkkk.......'
+  ]);
+
+  /* Wide hat brim and a coat. */
+  const CAP_D = pic('cap-d', [
+    '..kkkkkkkkkkk...',
+    '.khhhhhhhhhhk...',
+    '..khsssssshk....',
+    '..khsseesshk....',
+    '..khsssssshk....',
+    '...kssssssk.....',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttk..kttk....',
+    '..kttk..kttk....',
+    '..kkk....kkk....',
+    '...k......k.....',
+    '..kk......kk....',
+    '...k......k.....'
+  ]);
+  const CAP_DW = pic('cap-dw', [
+    '..kkkkkkkkkkk...',
+    '.khhhhhhhhhhk...',
+    '..khsssssshk....',
+    '..khsseesshk....',
+    '..khsssssshk....',
+    '...kssssssk.....',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttk..........',
+    '..kttk..kttk....',
+    '..kkk...kttk....',
+    '..........kkk...',
+    '..kk......kk....',
+    '..........k.....'
+  ]);
+  const CAP_S = pic('cap-s', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '...ksssshk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...kttttk.......',
+    '..ktttttk.......',
+    '..kttttk........',
+    '...kttk.........',
+    '...kt.ktk.......',
+    '...k...kk.......',
+    '..kk....k.......',
+    '..k.....kk......',
+    '.kk.....k.......',
+    '.k......k.......'
+  ]);
+  const CAP_SW = pic('cap-sw', [
+    '...kkkkkkkk.....',
+    '..khhhhhhhk.....',
+    '...ksssshk......',
+    '...kseehhk......',
+    '...kssshk.......',
+    '....ksssk.......',
+    '...kttttk.......',
+    '..ktttttk.......',
+    '..kttttk........',
+    '....kttk........',
+    '...ktk.ktk......',
+    '...kk...k.......',
+    '..k.....kk......',
+    '..kk.....k......',
+    '.k......kk......',
+    '.k.......k......'
+  ]);
+  const CAP_U = pic('cap-u', [
+    '..kkkkkkkkkkk...',
+    '.khhhhhhhhhhk...',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '...khhhhhk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttk..kttk....',
+    '..kttk..kttk....',
+    '..kkk....kkk....',
+    '...k......k.....',
+    '..kk......kk....',
+    '...k......k.....'
+  ]);
+  const CAP_UW = pic('cap-uw', [
+    '..kkkkkkkkkkk...',
+    '.khhhhhhhhhhk...',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '..khhhhhhhhk....',
+    '...khhhhhk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '......kttk......',
+    '..kttk..kttk....',
+    '..kttk...kkk....',
+    '..kkk...........',
+    '..kk......kk....',
+    '..k.............'
+  ]);
+
+  /* Bun, dress, a pin sticking out to the side. */
+  const TAIL_D = pic('tail-d', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..kkhhhhkk......',
+    '.khsssssshk.....',
+    'khhsseesshhk....',
+    '.khsssssshk.....',
+    '..kssssssk......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..kttttttk......',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........'
+  ]);
+  const TAIL_DW = pic('tail-dw', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..kkhhhhkk......',
+    '.khsssssshk.....',
+    'khhsseesshhk....',
+    '.khsssssshk.....',
+    '..kssssssk......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..ktttttttk.....',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........',
+    '.....kk.........'
+  ]);
+  const TAIL_S = pic('tail-s', [
+    '.....kkk........',
+    '....khhk........',
+    '...kkhhkk.......',
+    '...kssshk.......',
+    '...kseehk.......',
+    '...ksshk........',
+    '....kssk........',
+    '...ktttk........',
+    '..ktttttk.......',
+    '..kttttk........',
+    '...ktttk........',
+    '...kttk.........',
+    '....ktk.........',
+    '....ktk.........',
+    '....kkk.........',
+    '.....k..........'
+  ]);
+  const TAIL_SW = pic('tail-sw', [
+    '.....kkk........',
+    '....khhk........',
+    '...kkhhkk.......',
+    '...kssshk.......',
+    '...kseehk.......',
+    '...ksshk........',
+    '....kssk........',
+    '...kttk.........',
+    '..ktttttk.......',
+    '..kttttk........',
+    '...ktttk........',
+    '....kttk........',
+    '....ktk.........',
     '.....kk.........',
-    '................',
-    '................'
-  ]);
-  const HERO_DW = check('hero-dw', [
-    '..kww....wpk....',
-    '...kw....wPk....',
-    '....kpp...b.....',
-    '....kPP..bb.....',
-    '.....bb..kk.....',
     '.....kk.........',
-    '................',
-    '................'
+    '......k.........'
   ]);
-  const HERO_S = check('hero-s', [
-    '......kk........',
-    '.....kHHk.......',
-    '....khiiHk......',
-    '....kHiiHHk.....',
-    '...c.sssHHk.....',
-    '...ckseyHHk.....',
-    '...c.sssHHk.....',
-    '....ksmmsHk.....',
-    '.....ksssck.....',
-    '....kttttck.....',
-    '...kCtttttck....',
-    '...kCtuuutck....',
-    '...kCtnnLtck....',
-    '...kC.tl.tck....',
-    '..kw...t..ck....',
-    '..kww..p..k.....',
-    '...kw..P..k.....',
-    '....kp..b.k.....',
-    '....kP.bb.k.....',
-    '.....b.kk.......',
-    '.....bk.........',
-    '.....k..........',
-    '................',
-    '................'
+  const TAIL_U = pic('tail-u', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..kkhhhhkk......',
+    '.khhhhhhhhk.....',
+    'khhhhhhhhhhk....',
+    '.khhhhhhhhk.....',
+    '..khhhhhk.......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..kttttttk......',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........'
   ]);
-  const HERO_SW = check('hero-sw', [
-    '..kww..p..k.....',
-    '...kw..P..k.....',
-    '....kpp.b.k.....',
-    '....kPP.bk......',
-    '.....bb.k.......',
+  const TAIL_UW = pic('tail-uw', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..kkhhhhkk......',
+    '.khhhhhhhhk.....',
+    'khhhhhhhhhhk....',
+    '.khhhhhhhhk.....',
+    '..khhhhhk.......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..ktttttttk.....',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........',
+    '.....kk.........'
+  ]);
+
+  /* Round lamp-helm and a pick on the left. */
+  const MINER_D = pic('miner-d', [
+    'k..kkkkkkkk.....',
+    'k.khhhhhhhhk....',
+    'k.khsssssshk....',
+    'k.khsseesshk....',
+    'k.khsssssshk....',
+    'k..kssssssk.....',
+    'k.kttttttttk....',
+    'kkttttttttttk...',
+    'k.kttttttttk....',
+    'k..kttttttk.....',
+    'k..kttk..kttk...',
+    'k..kttk..kttk...',
+    'k..kkk....kkk...',
+    'k...k......k....',
+    'k..kk......kk...',
+    'k...k......k....'
+  ]);
+  const MINER_DW = pic('miner-dw', [
+    'k..kkkkkkkk.....',
+    'k.khhhhhhhhk....',
+    'k.khsssssshk....',
+    'k.khsseesshk....',
+    'k.khsssssshk....',
+    'k..kssssssk.....',
+    'k.kttttttttk....',
+    'kkttttttttttk...',
+    'k.kttttttttk....',
+    'k..kttttttk.....',
+    'k..kttk.........',
+    'k..kttk..kttk...',
+    'k..kkk...kttk...',
+    'k..........kkk..',
+    'k..kk......kk...',
+    'k..........k....'
+  ]);
+  const MINER_S = pic('miner-s', [
+    'k..kkkkkk.......',
+    'k.khhhhhk.......',
+    'k.kssshhk.......',
+    'k.kseehhk.......',
+    'k.kssshk........',
+    'k..ksssk........',
+    'k.kttttk........',
+    'kktttttk........',
+    'k.kttttk........',
+    'k..kttk.........',
+    'k..kt.ktk.......',
+    'k..k...kk.......',
+    'k.kk....k.......',
+    'k.k.....kk......',
+    'kk......k.......',
+    'k.......k.......'
+  ]);
+  const MINER_SW = pic('miner-sw', [
+    'k..kkkkkk.......',
+    'k.khhhhhk.......',
+    'k.kssshhk.......',
+    'k.kseehhk.......',
+    'k.kssshk........',
+    'k..ksssk........',
+    'k.kttttk........',
+    'kktttttk........',
+    'k.kttttk........',
+    'k...kttk........',
+    'k..ktk.ktk......',
+    'k..kk...k.......',
+    'k.k.....kk......',
+    'k.kk.....k......',
+    'kk......kk......',
+    'k........k......'
+  ]);
+  const MINER_U = pic('miner-u', [
+    'k..kkkkkkkk.....',
+    'k.khhhhhhhhk....',
+    'k.khhhhhhhhk....',
+    'k.khhhhhhhhk....',
+    'k.khhhhhhhhk....',
+    'k..khhhhhk......',
+    'k.kttttttttk....',
+    'kkttttttttttk...',
+    'k.kttttttttk....',
+    'k..kttttttk.....',
+    'k..kttk..kttk...',
+    'k..kttk..kttk...',
+    'k..kkk....kkk...',
+    'k...k......k....',
+    'k..kk......kk...',
+    'k...k......k....'
+  ]);
+  const MINER_UW = pic('miner-uw', [
+    'k..kkkkkkkk.....',
+    'k.khhhhhhhhk....',
+    'k.khhhhhhhhk....',
+    'k.khhhhhhhhk....',
+    'k.khhhhhhhhk....',
+    'k..khhhhhk......',
+    'k.kttttttttk....',
+    'kkttttttttttk...',
+    'k.kttttttttk....',
+    'k..kttttttk.....',
+    'k......kttk.....',
+    'k..kttk..kttk...',
+    'k..kttk...kkk...',
+    'k..kkk..........',
+    'k..kk......kk...',
+    'k..k............'
+  ]);
+
+  /* Pointed hood, robe, beard. */
+  const HERM_D = pic('herm-d', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..khsssshk......',
+    '.khhsseeshk.....',
+    '.khsssssshk.....',
+    '..kshhhhsk......',
+    '..kkhhhhkk......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..kttttttk......',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........'
+  ]);
+  const HERM_DW = pic('herm-dw', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..khsssshk......',
+    '.khhsseeshk.....',
+    '.khsssssshk.....',
+    '..kshhhhsk......',
+    '..kkhhhhkk......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..ktttttttk.....',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........',
+    '.....kk.........'
+  ]);
+  const HERM_S = pic('herm-s', [
+    '.....kkk........',
+    '....khhk........',
+    '...ksshk........',
+    '..kseehk........',
+    '..ksshhk........',
+    '...khhk.........',
+    '...khhk.........',
+    '..kttttk........',
+    '.ktttttk........',
+    '.kttttk.........',
+    '..ktttk.........',
+    '..kttk..........',
+    '...ktk..........',
+    '...ktk..........',
+    '...kkk..........',
+    '....kk..........'
+  ]);
+  const HERM_SW = pic('herm-sw', [
+    '.....kkk........',
+    '....khhk........',
+    '...ksshk........',
+    '..kseehk........',
+    '..ksshhk........',
+    '...khhk.........',
+    '...khhk.........',
+    '..ktttk.........',
+    '.ktttttk........',
+    '.kttttk.........',
+    '..ktttk.........',
+    '...kttk.........',
+    '...ktk..........',
+    '....kk..........',
+    '....kk..........',
+    '.....k..........'
+  ]);
+  const HERM_U = pic('herm-u', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..khhhhhhk......',
+    '.khhhhhhhk......',
+    '.khhhhhhhk......',
+    '..khhhhhk.......',
+    '..kkkkkkk.......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..kttttttk......',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........'
+  ]);
+  const HERM_UW = pic('herm-uw', [
+    '....kkkk........',
+    '...khhhhk.......',
+    '..khhhhhhk......',
+    '.khhhhhhhk......',
+    '.khhhhhhhk......',
+    '..khhhhhk.......',
+    '..kkkkkkk.......',
+    '.kttttttttk.....',
+    'kttttttttttk....',
+    '.kttttttttk.....',
+    '..ktttttttk.....',
+    '..kttttttk......',
+    '...kttttk.......',
+    '...kkkkkk.......',
+    '....kkkk........',
+    '.....kk.........'
+  ]);
+
+  /* Tall hat, robe. */
+  const KEEP_D = pic('keep-d', [
+    '....kkkkkk......',
+    '....khhhhk......',
+    '....khhhhk......',
+    '...khsssshk.....',
+    '...khsseehk.....',
+    '...khsssshk.....',
+    '....kssssk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttttttttk....',
+    '...kttttttk.....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......'
+  ]);
+  const KEEP_DW = pic('keep-dw', [
+    '....kkkkkk......',
+    '....khhhhk......',
+    '....khhhhk......',
+    '...khsssshk.....',
+    '...khsseehk.....',
+    '...khsssshk.....',
+    '....kssssk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..ktttttttk.....',
+    '...ktttttttk....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......',
+    '.....kkkk.......'
+  ]);
+  const KEEP_S = pic('keep-s', [
+    '.....kkkk.......',
+    '.....khhk.......',
+    '.....khhk.......',
+    '....ksshk.......',
+    '....kseehk......',
+    '....ksshk.......',
+    '.....kssk.......',
+    '...kttttk.......',
+    '..ktttttk.......',
+    '..kttttk........',
+    '...ktttk........',
+    '...kttk.........',
+    '....ktk.........',
+    '....ktk.........',
+    '....kkk.........',
+    '.....kk.........'
+  ]);
+  const KEEP_SW = pic('keep-sw', [
+    '.....kkkk.......',
+    '.....khhk.......',
+    '.....khhk.......',
+    '....ksshk.......',
+    '....kseehk......',
+    '....ksshk.......',
+    '.....kssk.......',
+    '...ktttk........',
+    '..ktttttk.......',
+    '..kttttk........',
+    '...ktttk........',
+    '....kttk........',
+    '....ktk.........',
     '.....kk.........',
-    '................',
-    '................'
-  ]);
-  const HERO_U = check('hero-u', [
-    '.......kk.......',
-    '......kHHk......',
-    '.....kHHHHk.....',
-    '....kHHHHHHk....',
-    '....kHHHHHHk....',
-    '....khiiiihk....',
-    '....kHHHHHHk....',
-    '.....kHHHHk.....',
-    '......kkkk......',
-    '....kttttttk....',
-    '..kcCccccccCck..',
-    '..kcCcuaauCCck..',
-    '..kcCccccccCck..',
-    '..kcCccccccCck..',
-    '..k..ccccc..k...',
-    '..kw......wpk...',
-    '...k......wPk...',
-    '....kp....b.....',
-    '....kP...bb.....',
-    '.....b...kk.....',
-    '.....bb.........',
     '.....kk.........',
-    '................',
-    '................'
+    '......k.........'
   ]);
-  const HERO_UW = check('hero-uw', [
-    '..kww.....pk....',
-    '...k.....wPk....',
-    '....kpp...b.....',
-    '....kPP..bb.....',
-    '.....bb..kk.....',
-    '.....kk.........',
-    '................',
-    '................'
+  const KEEP_U = pic('keep-u', [
+    '....kkkkkk......',
+    '....khhhhk......',
+    '....khhhhk......',
+    '...khhhhhhk.....',
+    '...khhhhhhk.....',
+    '...khhhhhhk.....',
+    '....khhhhk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..kttttttttk....',
+    '..kttttttttk....',
+    '...kttttttk.....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......'
+  ]);
+  const KEEP_UW = pic('keep-uw', [
+    '....kkkkkk......',
+    '....khhhhk......',
+    '....khhhhk......',
+    '...khhhhhhk.....',
+    '...khhhhhhk.....',
+    '...khhhhhhk.....',
+    '....khhhhk......',
+    '..kttttttttk....',
+    '.kttttttttttk...',
+    '.kttttttttttk...',
+    '..ktttttttk.....',
+    '...ktttttttk....',
+    '...kttttttk.....',
+    '....kttttk......',
+    '....kkkkkk......',
+    '.....kkkk.......'
   ]);
 
-  function clone(rows) { return rows.slice(); }
-
-  function cap(rows, facing) {
-    if (facing === 'down') {
-      rows[1] = '....kkkkkkkk....';
-      rows[2] = '....kHHHHHHk....';
-      rows[3] = '.....kHHHHk.....';
-    } else if (facing === 'side') {
-      rows[1] = '...kkkkkkk......';
-      rows[2] = '...kHHHHHk......';
-      rows[3] = '....kHHHHk......';
-    } else {
-      rows[1] = '....kkkkkkkk....';
-      rows[2] = '....kHHHHHHk....';
-      rows[3] = '....kHHHHHHk....';
-    }
-  }
-
-  function beard(rows, facing) {
-    if (facing === 'down') {
-      rows[7] = '....kHHHHHHk....';
-      rows[8] = '.....kHHHHk.....';
-    } else if (facing === 'side') {
-      rows[7] = '....kHHHk.......';
-      rows[8] = '.....kHHk.......';
-    }
-  }
-
-  function staff(rows, facing) {
-    const x = facing === 'side' ? 1 : 1;
-    const y0 = 8;
-    const y1 = rows.length - 2;
-    for (let y = y0; y <= y1; y++) poke(rows, x, y, y === y0 ? 'n' : 'o');
-    poke(rows, x, y1, 'k');
-  }
-
-  function crown(rows, facing) {
-    if (facing === 'up') {
-      rows[0] = '....k.n..n.k....';
-      rows[1] = '....knnnnnnk....';
-      return;
-    }
-    if (facing === 'side') {
-      rows[0] = '....k.nk........';
-      rows[1] = '....knnnk.......';
-      return;
-    }
-    rows[0] = '....k.n..n.k....';
-    rows[1] = '....knnnnnnk....';
-  }
-
-  function apron(rows, facing) {
-    if (facing === 'down') {
-      rows[11] = '..kttTaaaaTttk..';
-      rows[12] = '..kt.TaaaT.tk...';
-      rows[13] = '...k.TaaaaT.k...';
-    } else if (facing === 'side') {
-      rows[11] = '...kTaaattk.....';
-      rows[12] = '...kTaaattk.....';
-      rows[13] = '...kt.aatk......';
-    } else {
-      rows[11] = '..kttTttttTttk..';
-      rows[12] = '..kt.TaaaaT.tk..';
-    }
-  }
-
-  function stole(rows, facing) {
-    if (facing === 'down' || facing === 'up') {
-      poke(rows, 7, 10, 'n');
-      poke(rows, 8, 10, 'n');
-      poke(rows, 7, 11, 'n');
-      poke(rows, 8, 11, 'n');
-      poke(rows, 7, 12, 'N');
-      poke(rows, 8, 12, 'N');
-    } else {
-      poke(rows, 6, 11, 'n');
-      poke(rows, 6, 12, 'n');
-      poke(rows, 6, 13, 'N');
-    }
-  }
+  /* Feather, cap, a round lute on the left. */
+  const BARD_D = pic('bard-d', [
+    'k...kkkkkk......',
+    'kk.khhhhhk......',
+    'k..khssshk......',
+    'k..khssehk......',
+    'k..khssshk......',
+    'k...ksssk.......',
+    'kk.ktttttk......',
+    'ktttttttttk.....',
+    'ktttttttttk.....',
+    'kk.ktttttk......',
+    'k..kttk.ktk.....',
+    'k..kttk..kk.....',
+    'k..kkk....k.....',
+    'k...k.....kk....',
+    'k..kk.....k.....',
+    'k...k......k....'
+  ]);
+  const BARD_DW = pic('bard-dw', [
+    'k...kkkkkk......',
+    'kk.khhhhhk......',
+    'k..khssshk......',
+    'k..khssehk......',
+    'k..khssshk......',
+    'k...ksssk.......',
+    'kk.ktttttk......',
+    'ktttttttttk.....',
+    'ktttttttttk.....',
+    'kk.ktttttk......',
+    'k..kttk.........',
+    'k..kttk.ktk.....',
+    'k..kkk..ktk.....',
+    'k..........kk...',
+    'k..kk.....k.....',
+    'k..........k....'
+  ]);
+  const BARD_S = pic('bard-s', [
+    'k...kkkkk.......',
+    'kk.khhhhk.......',
+    'k..ksshhk.......',
+    'k..kseehk.......',
+    'k..ksshk........',
+    'k...kssk........',
+    'kk.ktttk........',
+    'kttttttk........',
+    'ktttttk.........',
+    'kk.kttk.........',
+    'k..kt.ktk.......',
+    'k..k...kk.......',
+    'k.kk....k.......',
+    'k.k.....kk......',
+    'kk......k.......',
+    'k.......k.......'
+  ]);
+  const BARD_SW = pic('bard-sw', [
+    'k...kkkkk.......',
+    'kk.khhhhk.......',
+    'k..ksshhk.......',
+    'k..kseehk.......',
+    'k..ksshk........',
+    'k...kssk........',
+    'kk.ktttk........',
+    'kttttttk........',
+    'ktttttk.........',
+    'kk..kttk........',
+    'k..ktk.ktk......',
+    'k..kk...k.......',
+    'k.k.....kk......',
+    'k.kk.....k......',
+    'kk......kk......',
+    'k........k......'
+  ]);
+  const BARD_U = pic('bard-u', [
+    'k...kkkkkk......',
+    'kk.khhhhhk......',
+    'k..khhhhhk......',
+    'k..khhhhhk......',
+    'k..khhhhhk......',
+    'k...khhhk.......',
+    'kk.ktttttk......',
+    'ktttttttttk.....',
+    'ktttttttttk.....',
+    'kk.ktttttk......',
+    'k..kttk.ktk.....',
+    'k..kttk..kk.....',
+    'k..kkk....k.....',
+    'k...k.....kk....',
+    'k..kk.....k.....',
+    'k...k......k....'
+  ]);
+  const BARD_UW = pic('bard-uw', [
+    'k...kkkkkk......',
+    'kk.khhhhhk......',
+    'k..khhhhhk......',
+    'k..khhhhhk......',
+    'k..khhhhhk......',
+    'k...khhhk.......',
+    'kk.ktttttk......',
+    'ktttttttttk.....',
+    'ktttttttttk.....',
+    'kk.ktttttk......',
+    'k......ktk......',
+    'k..kttk.ktk.....',
+    'k..kttk..kk.....',
+    'k..kkk..........',
+    'k..kk.....k.....',
+    'k..k............'
+  ]);
 
   const ACTORS = {};
-
-  function publish(name, down, side, up, walkD, walkS, walkU, palList) {
+  function publish(name, d, dw, s, sw, u, uw, pals) {
     ACTORS[name] = {
-      frames: {
-        down: pair(down, walkD),
-        side: pair(side, walkS),
-        up: pair(up, walkU || walkD)
-      },
-      pals: palList
+      frames: { down: [d, dw], side: [s, sw], up: [u, uw] },
+      pals: pals
     };
   }
+  function pals() {
+    const list = [];
+    for (let i = 0; i < arguments.length; i++) {
+      const spec = arguments[i];
+      list.push(pal(SK[spec.skin || 0], HR[spec.hair], CL[spec.cloth]));
+    }
+    return list;
+  }
 
-  publish('man', MAN_D, MAN_S, MAN_U, PANTS_W, PANTS_SW, PANTS_W, pals([
-    { hair: 'brown', cloth: 'green', skin: 0 },
+  publish('man', MAN_D, MAN_DW, MAN_S, MAN_SW, MAN_U, MAN_UW, pals(
+    { hair: 'brown', cloth: 'green' },
     { hair: 'black', cloth: 'blue', skin: 1 },
-    { hair: 'auburn', cloth: 'rust', skin: 2 }
-  ]));
-
-  publish('woman', WOMAN_D, WOMAN_S, WOMAN_U, GOWN_W, GOWN_SW, GOWN_W, pals([
-    { hair: 'black', cloth: 'teal', skin: 0 },
-    { hair: 'brown', cloth: 'rust', skin: 2 },
-    { hair: 'auburn', cloth: 'blue', skin: 1 }
-  ]));
-
-  publish('child', CHILD_D, CHILD_S, CHILD_U, CHILD_W, CHILD_SW, CHILD_W, pals([
-    { hair: 'auburn', cloth: 'green', skin: 2 },
-    { hair: 'black', cloth: 'red', skin: 0 },
+    { hair: 'auburn', cloth: 'brown', skin: 2 }
+  ));
+  publish('woman', WOMAN_D, WOMAN_DW, WOMAN_S, WOMAN_SW, WOMAN_U, WOMAN_UW, pals(
+    { hair: 'brown', cloth: 'red' },
+    { hair: 'black', cloth: 'purple', skin: 1 },
+    { hair: 'gold', cloth: 'teal', skin: 2 },
+    { hair: 'rose', cloth: 'pink' }
+  ));
+  publish('child', CHILD_D, CHILD_DW, CHILD_S, CHILD_SW, CHILD_U, CHILD_UW, pals(
+    { hair: 'brown', cloth: 'olive' },
+    { hair: 'black', cloth: 'blue', skin: 1 },
+    { hair: 'gold', cloth: 'red', skin: 2 }
+  ));
+  publish('guard', GUARD_D, GUARD_DW, GUARD_S, GUARD_SW, GUARD_U, GUARD_UW, pals(
+    { hair: 'steel', cloth: 'navy' },
+    { hair: 'steel', cloth: 'red', skin: 1 }
+  ));
+  publish('merchant', MERC_D, MERC_DW, MERC_S, MERC_SW, MERC_U, MERC_UW, pals(
+    { hair: 'brown', cloth: 'brown' },
+    { hair: 'black', cloth: 'olive', skin: 1 },
+    { hair: 'auburn', cloth: 'teal', skin: 2 }
+  ));
+  publish('innkeeper', INN_D, INN_DW, INN_S, INN_SW, INN_U, INN_UW, pals(
+    { hair: 'auburn', cloth: 'white', skin: 2 },
+    { hair: 'brown', cloth: 'teal' },
+    { hair: 'black', cloth: 'blue', skin: 1 }
+  ));
+  publish('elder', ELDER_D, ELDER_DW, ELDER_S, ELDER_SW, ELDER_U, ELDER_UW, pals(
+    { hair: 'white', cloth: 'navy', skin: 1 },
+    { hair: 'white', cloth: 'brown' },
+    { hair: 'gray', cloth: 'purple', skin: 2 }
+  ));
+  publish('priest', PRIEST_D, PRIEST_DW, PRIEST_S, PRIEST_SW, PRIEST_U, PRIEST_UW, pals(
+    { hair: 'white', cloth: 'white' },
+    { hair: 'gray', cloth: 'purple', skin: 1 }
+  ));
+  publish('queen', QUEEN_D, QUEEN_DW, QUEEN_S, QUEEN_SW, QUEEN_U, QUEEN_UW, pals(
+    { hair: 'gold', cloth: 'purple', skin: 2 }
+  ));
+  publish('captain', CAP_D, CAP_DW, CAP_S, CAP_SW, CAP_U, CAP_UW, pals(
+    { hair: 'black', cloth: 'navy' },
     { hair: 'brown', cloth: 'blue', skin: 1 }
-  ]));
+  ));
+  publish('tailor', TAIL_D, TAIL_DW, TAIL_S, TAIL_SW, TAIL_U, TAIL_UW, pals(
+    { hair: 'rose', cloth: 'pink', skin: 2 },
+    { hair: 'brown', cloth: 'red' }
+  ));
+  publish('miner', MINER_D, MINER_DW, MINER_S, MINER_SW, MINER_U, MINER_UW, pals(
+    { hair: 'gray', cloth: 'rust' },
+    { hair: 'black', cloth: 'brown', skin: 1 }
+  ));
+  publish('hermit', HERM_D, HERM_DW, HERM_S, HERM_SW, HERM_U, HERM_UW, pals(
+    { hair: 'white', cloth: 'olive', skin: 1 },
+    { hair: 'gray', cloth: 'brown' }
+  ));
+  publish('keeper', KEEP_D, KEEP_DW, KEEP_S, KEEP_SW, KEEP_U, KEEP_UW, pals(
+    { hair: 'gold', cloth: 'white' }
+  ));
+  publish('bard', BARD_D, BARD_DW, BARD_S, BARD_SW, BARD_U, BARD_UW, pals(
+    { hair: 'brown', cloth: 'red' },
+    { hair: 'black', cloth: 'purple', skin: 1 }
+  ));
 
-  publish('guard', GUARD_D, GUARD_S, GUARD_U, ARMOR_W, ARMOR_SW, ARMOR_W, pals([
-    { hair: 'black', cloth: 'navy', skin: 0 },
-    { hair: 'brown', cloth: 'blue', skin: 1 },
-    { hair: 'black', cloth: 'red', skin: 2, extra: { u: '#c04048' } }
-  ]));
-
-  (function merchant() {
-    const d = clone(MAN_D), s = clone(MAN_S), u = clone(MAN_U);
-    cap(d, 'down'); cap(s, 'side'); cap(u, 'up');
-    apron(d, 'down'); apron(s, 'side'); apron(u, 'up');
-    d[7] = '....ksHmmHsk....';
-    s[7] = '....kHmmsk......';
-    publish('merchant', d, s, u, PANTS_W, PANTS_SW, PANTS_W, pals([
-      { hair: 'brown', cloth: 'brown', skin: 0 },
-      { hair: 'black', cloth: 'navy', skin: 1 },
-      { hair: 'auburn', cloth: 'red', skin: 2 }
-    ]));
-  })();
-
-  (function inn() {
-    const d = clone(MAN_D), s = clone(MAN_S), u = clone(MAN_U);
-    cap(d, 'down'); cap(s, 'side'); cap(u, 'up');
-    d[11] = '..kttTnnnnTttk..';
-    d[12] = '..kt.Tn.nT.tk...';
-    poke(d, 14, 10, 'a'); poke(d, 14, 11, 'a'); poke(d, 14, 12, 'A');
-    poke(s, 13, 10, 'a'); poke(s, 13, 11, 'a'); poke(s, 13, 12, 'A');
-    publish('innkeeper', d, s, u, PANTS_W, PANTS_SW, PANTS_W, pals([
-      { hair: 'brown', cloth: 'rust', skin: 0 },
-      { hair: 'black', cloth: 'olive', skin: 1 },
-      { hair: 'auburn', cloth: 'brown', skin: 2 }
-    ]));
-  })();
-
-  (function elder() {
-    const d = clone(WOMAN_D), s = clone(WOMAN_S), u = clone(WOMAN_U);
-    beard(d, 'down'); beard(s, 'side');
-    d[2] = '.....kHHHHk.....';
-    d[3] = '....khHHHHhk....';
-    staff(d, 'down'); staff(s, 'side'); staff(u, 'up');
-    publish('elder', d, s, u, GOWN_W, GOWN_SW, GOWN_W, pals([
-      { hair: 'white', cloth: 'navy', skin: 0 },
-      { hair: 'white', cloth: 'olive', skin: 1 },
-      { hair: 'white', cloth: 'brown', skin: 2 }
-    ]));
-  })();
-
-  (function priest() {
-    const d = clone(WOMAN_D), s = clone(WOMAN_S), u = clone(WOMAN_U);
-    d[2] = '.....knnnnk.....';
-    s[2] = '....knnnk.......';
-    u[2] = '.....knnnnk.....';
-    stole(d, 'down'); stole(s, 'side'); stole(u, 'up');
-    publish('priest', d, s, u, GOWN_W, GOWN_SW, GOWN_W, pals([
-      { hair: 'white', cloth: 'white', skin: 0, extra: { h: '#e8e4dc', H: '#b0b0b8', i: '#ffffff' } },
-      { hair: 'gold', cloth: 'white', skin: 1 },
-      { hair: 'white', cloth: 'navy', skin: 2 }
-    ]));
-  })();
-
-  (function queen() {
-    const d = clone(WOMAN_D), s = clone(WOMAN_S), u = clone(WOMAN_U);
-    crown(d, 'down'); crown(s, 'side'); crown(u, 'up');
-    poke(d, 1, 10, 'c'); poke(d, 2, 10, 'C'); poke(d, 13, 10, 'C'); poke(d, 14, 10, 'c');
-    poke(d, 1, 11, 'c'); poke(d, 14, 11, 'c');
-    poke(s, 2, 10, 'c'); poke(s, 2, 11, 'C'); poke(s, 2, 12, 'c');
-    publish('queen', d, s, u, GOWN_W, GOWN_SW, GOWN_W, pals([
-      { hair: 'gold', cloth: 'purple', skin: 0, extra: { c: '#6a3488', C: '#341848' } }
-    ]));
-  })();
-
-  (function captain() {
-    const d = clone(MAN_D), s = clone(MAN_S), u = clone(MAN_U);
-    d[0] = '.....k.nn.k.....';
-    d[1] = '....kkkkkkkk....';
-    d[2] = '....kHHHHHHk....';
-    s[0] = '....k.nk........';
-    s[1] = '...kkkkkkk......';
-    s[2] = '...kHHHHHk......';
-    u[1] = '....kkkkkkkk....';
-    u[2] = '....kHHHHHHk....';
-    beard(d, 'down'); beard(s, 'side');
-    poke(d, 7, 11, 'n'); poke(d, 8, 12, 'n');
-    publish('captain', d, s, u, PANTS_W, PANTS_SW, PANTS_W, pals([
-      { hair: 'black', cloth: 'navy', skin: 1 },
-      { hair: 'brown', cloth: 'navy', skin: 0 }
-    ]));
-  })();
-
-  (function tailor() {
-    const d = clone(WOMAN_D), s = clone(WOMAN_S), u = clone(WOMAN_U);
-    d[0] = '.......kk.......';
-    d[1] = '......kHHk......';
-    poke(d, 14, 12, 'w'); poke(d, 14, 13, 'n');
-    publish('tailor', d, s, u, GOWN_W, GOWN_SW, GOWN_W, pals([
-      { hair: 'rose', cloth: 'pink', skin: 2 },
-      { hair: 'black', cloth: 'purple', skin: 0 }
-    ]));
-  })();
-
-  (function miner() {
-    const d = clone(MAN_D), s = clone(MAN_S), u = clone(MAN_U);
-    d[1] = '.....kWWWWk.....';
-    d[2] = '....kWwwwwWk....';
-    d[3] = '....kWwlwWHk....';
-    d[4] = '....kWssssWk....';
-    s[1] = '....kWWWWk......';
-    s[2] = '....kWwwWWk.....';
-    s[3] = '....kWlwWHk.....';
-    u[1] = '.....kWWWWk.....';
-    u[2] = '....kWWWWWWk....';
-    u[3] = '....kWWWWWWk....';
-    poke(d, 0, 10, 'o'); poke(d, 0, 11, 'o'); poke(d, 0, 12, 'w'); poke(d, 1, 12, 'w');
-    poke(s, 14, 11, 'o'); poke(s, 14, 12, 'w'); poke(s, 15, 12, 'w');
-    publish('miner', d, s, u, PANTS_W, PANTS_SW, PANTS_W, pals([
-      { hair: 'brown', cloth: 'brown', skin: 1 },
-      { hair: 'black', cloth: 'olive', skin: 0 }
-    ]));
-  })();
-
-  (function hermit() {
-    const d = clone(WOMAN_D), s = clone(WOMAN_S), u = clone(WOMAN_U);
-    d[1] = '.....kHHHHk.....';
-    d[2] = '....kHHHHHHk....';
-    d[3] = '....kHssssHk....';
-    d[4] = '....khsssshk....';
-    beard(d, 'down'); beard(s, 'side');
-    staff(d, 'down'); staff(s, 'side'); staff(u, 'up');
-    poke(d, 3, 17, '.'); poke(d, 12, 17, '.');
-    publish('hermit', d, s, u, GOWN_W, GOWN_SW, GOWN_W, pals([
-      { hair: 'white', cloth: 'olive', skin: 1 },
-      { hair: 'brown', cloth: 'olive', skin: 0 }
-    ]));
-  })();
-
-  (function keeper() {
-    const d = clone(WOMAN_D), s = clone(WOMAN_S), u = clone(WOMAN_U);
-    d[0] = '......kllk......';
-    d[1] = '.....knnnnk.....';
-    d[2] = '....kHHHHHHk....';
-    s[0] = '.....kllk.......';
-    s[1] = '....knnnk.......';
-    u[0] = '......kllk......';
-    u[1] = '.....knnnnk.....';
-    publish('keeper', d, s, u, GOWN_W, GOWN_SW, GOWN_W, pals([
-      { hair: 'gold', cloth: 'white', skin: 0, extra: { t: '#e6dcc8', T: '#b0a48c', u: '#fff6e4' } }
-    ]));
-  })();
-
-  (function bard() {
-    const d = clone(MAN_D), s = clone(MAN_S), u = clone(MAN_U);
-    cap(d, 'down'); cap(s, 'side'); cap(u, 'up');
-    poke(d, 9, 0, 'r'); poke(d, 10, 0, 'r'); poke(d, 10, 1, 'r');
-    poke(s, 12, 0, 'r'); poke(s, 13, 1, 'r');
-    poke(d, 1, 12, 'o'); poke(d, 1, 13, 'o'); poke(d, 2, 13, 'N'); poke(d, 2, 14, 'o');
-    poke(s, 1, 12, 'o'); poke(s, 1, 13, 'N'); poke(s, 2, 13, 'o');
-    publish('bard', d, s, u, PANTS_W, PANTS_SW, PANTS_W, pals([
-      { hair: 'brown', cloth: 'red', skin: 0 },
-      { hair: 'black', cloth: 'purple', skin: 1 }
-    ]));
-  })();
-
-  const HERO_PAL = humanPal(SKIN[0], HAIR.brown, CLOTH.green, {
-    c: '#5c3488', C: '#2e1648', i: '#f6d48a'
-  });
+  const HERO_PAL = pal(SK[0], HR.brown, CL.green);
   const HERO_FRAMES = {
-    down: pair(HERO_D, HERO_DW),
-    side: pair(HERO_S, HERO_SW),
-    up: pair(HERO_U, HERO_UW)
+    down: [HERO_D, HERO_DW],
+    side: [HERO_S, HERO_SW],
+    up: [HERO_U, HERO_UW]
   };
 
   function drawHero(ctx, dir, x, y, frame) {
     const key = dir === 'up' ? 'up' : dir === 'down' ? 'down' : 'side';
     const rows = HERO_FRAMES[key][frame ? 1 : 0];
-    place(ctx, rows, x, y, dir === 'left', HERO_PAL);
+    place(ctx, rows, x, y, dir === 'right', HERO_PAL);
   }
 
   function drawNpc(ctx, sprite, x, y, dir, frame, variant) {
     const def = ACTORS[sprite] || ACTORS.man;
     const key = dir === 'up' ? 'up' : dir === 'down' || !dir ? 'down' : 'side';
     const rows = def.frames[key][frame ? 1 : 0];
-    const pal = def.pals[(variant >>> 0) % def.pals.length];
-    place(ctx, rows, x, y, dir === 'left', pal);
+    const book = def.pals[(variant >>> 0) % def.pals.length];
+    place(ctx, rows, x, y, dir === 'right', book);
   }
 
   function grid(w, h) {
@@ -2149,5 +3378,65 @@
     drawText(ctx, label, x + 12, y + 2, '#2a160c', 1);
   }
 
-  LH.gfx = { drawText, textWidth, drawTile, drawHero, drawNpc, drawMonster, frameRect, drawSign, ell };
+  const CHEST_PAL = {
+    wood: { base: '#a06c3c', light: '#e0b070', dark: '#5c3c20', grain: '#c49058', metal: '#d8dce4', metalDark: '#6a707c', lock: '#f0d060' },
+    iron: { base: '#8a94a4', light: '#d8e0ec', dark: '#3e4858', grain: '#b0bac8', metal: '#f4f7fb', metalDark: '#5a6474', lock: '#e0b040' },
+    gold: { base: '#e0b040', light: '#fff0b0', dark: '#7a5418', grain: '#f0d070', metal: '#fff8dc', metalDark: '#a07828', lock: '#c03040' }
+  };
+
+  function drawChest(ctx, x, y, tier, frame, gleam) {
+    const px = x | 0, py = y | 0;
+    const pal = CHEST_PAL[tier] || CHEST_PAL.wood;
+    const ink = '#140c18';
+    function r(dx, dy, w, h, c) {
+      ctx.fillStyle = c;
+      ctx.fillRect(px + dx, py + dy, w, h);
+    }
+    r(2, 13, 12, 2, pal.dark);
+    r(2, 8, 12, 6, pal.base);
+    r(3, 9, 10, 3, pal.grain);
+    r(2, 8, 12, 1, pal.light);
+    r(3, 8, 1, 6, pal.metal);
+    r(12, 8, 1, 6, pal.metal);
+    r(2, 12, 12, 1, pal.metalDark);
+    r(2, 8, 2, 2, ink);
+    r(12, 8, 2, 2, ink);
+    r(2, 12, 2, 2, ink);
+    r(12, 12, 2, 2, ink);
+    if (frame === 0) {
+      r(1, 4, 14, 5, pal.base);
+      r(1, 3, 14, 1, ink);
+      r(1, 4, 14, 1, pal.light);
+      r(2, 5, 12, 1, pal.grain);
+      r(1, 8, 14, 1, ink);
+      r(6, 6, 4, 4, pal.metal);
+      r(7, 7, 2, 2, pal.lock);
+      r(7, 8, 2, 1, ink);
+      if (gleam) {
+        r(4, 5, 1, 1, '#fffce8');
+        r(10, 4, 1, 1, '#fffce8');
+      }
+    } else if (frame === 1) {
+      r(1, 1, 14, 4, pal.base);
+      r(1, 0, 14, 1, ink);
+      r(1, 1, 14, 1, pal.light);
+      r(2, 2, 12, 1, pal.grain);
+      r(3, 6, 10, 2, '#1a120c');
+      r(6, 4, 4, 3, pal.metal);
+      r(7, 5, 2, 1, pal.lock);
+      if (gleam) r(5, 2, 2, 1, '#fffce8');
+    } else {
+      r(1, 0, 14, 3, pal.dark);
+      r(2, 1, 12, 1, pal.base);
+      r(1, 0, 14, 1, pal.light);
+      r(3, 6, 10, 2, '#1a120c');
+      r(4, 6, 8, 1, pal.light);
+      r(6, 6, 4, 1, pal.lock);
+      if (gleam) r(5, 6, 2, 1, '#fff6c0');
+    }
+    r(1, 3, 1, 10, ink);
+    r(14, 3, 1, 10, ink);
+  }
+
+  LH.gfx = { drawText, textWidth, drawTile, drawHero, drawNpc, drawMonster, frameRect, drawSign, ell, drawChest };
 })(typeof window !== 'undefined' ? window : globalThis);

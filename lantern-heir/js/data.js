@@ -2,7 +2,7 @@
 (function (root) {
   const LH = root.LH = root.LH || {};
 
-  LH.VERSION = '1.4.0';
+  LH.VERSION = '1.5.0';
   LH.TITLE = 'LANTERN HEIR';
 
   LH.BALANCE = {
@@ -68,7 +68,10 @@
     LAVA: 28,
     SHORE: 29,
     HILL: 30,
-    SHALLOW: 31
+    SHALLOW: 31,
+    STAIRU: 32,
+    STAIRD: 33,
+    PLATE: 34
   };
 
   /* gate(state) => true if the tile can be walked. */
@@ -107,6 +110,9 @@
   terr(T.SHORE, { enc: 0.02 });
   terr(T.HILL, { enc: W.hill });
   terr(T.SHALLOW, { enc: W.shallow });
+  terr(T.STAIRU, { enc: 0 });
+  terr(T.STAIRD, { enc: 0 });
+  terr(T.PLATE, { enc: 0 });
 
   LH.passable = function (terrain, state) {
     const t = LH.TERRAIN[terrain];
@@ -411,6 +417,62 @@
     let n = 0;
     for (const [k] of LH.LAMPS) if (s.flags[k]) n++;
     return n;
+  };
+
+  /* Key items shown in the pack. Flags cover lamps and passes that were never items,
+     so a save from before this list still shows what the heir is carrying. */
+  LH.keyItemList = function (s) {
+    const out = [];
+    const flags = (s && s.flags) || {};
+    const items = (s && s.items) || {};
+    function add(id, name, desc) { out.push({ id, name, desc }); }
+    function lamp(key, name, held, set) {
+      if (flags[key] === 'set') add(key, name, set);
+      else if (flags[key]) add(key, name, held);
+    }
+    lamp('lampDew', 'DEW LAMP', 'FROM DEWSPRING. SET IT IN THE SANCTUM.', 'SET. THE DUSK ROAD IS OPEN.');
+    if (flags.hooks) add('hooks', 'CLIMBING HOOKS', 'FROM THE MIRE WARDEN. CLIFFS CAN BE CLIMBED.');
+    if (flags.chapelKey) add('chapelKey', 'CHAPEL KEY', 'OPENS THE SUNKEN CHAPEL IN THE MEADOW.');
+    if (flags.lens) add('lens', 'SUN LENS', 'PARTS THE GLASS STORM SOUTH OF ASHMARKET.');
+    lamp('lampStone', 'STONE LAMP', 'FROM THE CRYPT. SET IT IN THE SANCTUM.', 'SET. THE SLIDE ROAD IS OPEN.');
+    if (flags.bell && !flags.ferry) add('bell', 'HARBOR BELL', 'TAKEN FROM THE GULL WRECK. RETURN IT.');
+    if (flags.ferry) add('ferry', 'FERRY TOKEN', 'THE DOCKHAND WILL SAIL YOU TO TIDEVAULT.');
+    lamp('lampTide', 'TIDE LAMP', 'FROM TIDEVAULT. SET IT IN THE SANCTUM.', 'SET. THE TIDE ROAD IS QUIET.');
+    if ((items.nails || 0) > 0) add('nails', 'IRON NAILS', 'FROM FAIRHOLLOW. THE CARPENTER NEEDS THEM.');
+    if (flags.bridgeFixed) add('bridge', 'NAIL BRIDGE', 'THE EAST BRIDGE IS NAILED. THE FLATS ARE OPEN.');
+    lamp('lampEmber', 'EMBER LAMP', 'FROM THE PYRAMID. SET IT IN THE SANCTUM.', 'SET. THE EMBER ROAD IS OPEN.');
+    if (flags.cloak || (s && LH.owned(s, 'warmcloak'))) add('cloak', 'WARM CLOAK', 'SEWN IN WHITEHEARTH. THE WHITEOUT PARTS.');
+    lamp('lampFrost', 'FROST LAMP', 'FROM ICEHOLLOW. SET IT IN THE SANCTUM.', 'SET. THE FROST ROAD IS OPEN.');
+    if (flags.nightPass) add('nightPass', 'NIGHT PASS', 'FIVE LAMPS BURN. THE NIGHT ROAD IS OPEN.');
+    if ((items.shears || 0) > 0 || (s && (s.weapon === 'shears' || s.accessory === 'shears'))) {
+      add('shears', 'IRON SHEARS', 'FROM VIGIL. THEY CUT THE THORN WALL.');
+    }
+    if ((items.chart || 0) > 0) add('chart', 'OLD CHART', 'A CARTOGRAPHER CHART. ALL OF DUSKREACH IS DRAWN.');
+    const goods = [
+      ['locket', 'BRASS LOCKET', 'PIP LOST THIS IN THE EAST OF THE VALE.'],
+      ['lily', 'MARSH LILY', 'THE REEDMARKET HEALER BRAIDS THESE.'],
+      ['pelt', 'FROST PELT', 'THE WHITEHEARTH TAILOR NEEDS THREE.'],
+      ['shard', 'EMBER SHARD', 'THE TAILOR NEEDS ONE, WITH THE PELTS.'],
+      ['glass', 'BEETLE GLASS', 'THE ASHMARKET GLAZIER BUYS FOUR.'],
+      ['songcrystal', 'SONG CRYSTAL', 'THE FAIRHOLLOW BARD WANTS THIS.']
+    ];
+    goods.forEach(function (g) {
+      const n = items[g[0]] || 0;
+      if (n > 0) add(g[0], n > 1 ? g[1] + ' x' + n : g[1], g[2]);
+    });
+    return out;
+  };
+
+  LH.chestTier = function (c) {
+    if (!c) return 'wood';
+    if (c.tier) return c.tier;
+    if (c.givesFlag) return 'gold';
+    const it = c.item && LH.ITEMS[c.item];
+    if (!it) return 'wood';
+    if (it.unique || it.slot === 'quest') return 'gold';
+    if (it.slot === 'weapon' || it.slot === 'armor' || it.slot === 'shield' || it.slot === 'accessory') return 'iron';
+    if ((it.price || 0) >= 140) return 'iron';
+    return 'wood';
   };
 
   LH.owned = function (s, id) {
@@ -735,20 +797,20 @@
     }
   };
 
-  /* Dungeon specs. Floors are serpentine chambers so the walk is long on purpose. */
+  /* Dungeon specs. Each floor is generated from a fixed seed, not a shared snake. */
   LH.DUNGEONS = [
     { id: 'dewspring', name: 'DEWSPRING CAVE', floors: 4, cols: 5, rows: 4, tileset: 'cave', enc: 'vale', encRate: 0.056, darkFrom: 99, boss: 'dewcap', mouth: { x: 80, y: 176 } },
     { id: 'mirefen', name: 'MIREFEN', floors: 5, cols: 6, rows: 4, tileset: 'swamp', enc: 'marsh', encRate: 0.058, darkFrom: 99, boss: 'mirewarden', mouth: { x: 92, y: 242 } },
-    { id: 'chapel', name: 'SUNKEN CHAPEL', floors: 4, cols: 5, rows: 4, tileset: 'dungeon', enc: 'chapel', encRate: 0.056, darkFrom: 99, boss: 'drownedcantor', mouth: { x: 156, y: 186 }, lockedMouth: 'chapel',
+    { id: 'chapel', name: 'SUNKEN CHAPEL', floors: 4, cols: 5, rows: 4, tileset: 'ruins', enc: 'chapel', encRate: 0.056, darkFrom: 99, boss: 'drownedcantor', mouth: { x: 156, y: 186 }, lockedMouth: 'chapel',
       chests: [{ floor: 2, along: 0.55, id: 'songcrystal', item: 'songcrystal', qty: 1 }] },
-    { id: 'crypt', name: 'LANTERN CRYPT', floors: 5, cols: 6, rows: 5, tileset: 'dungeon', enc: 'peaks', encRate: 0.058, darkFrom: 3, boss: 'gravemarch', mouth: { x: 136, y: 60 },
+    { id: 'crypt', name: 'LANTERN CRYPT', floors: 5, cols: 6, rows: 5, tileset: 'crypt', enc: 'peaks', encRate: 0.058, darkFrom: 3, boss: 'gravemarch', mouth: { x: 136, y: 60 },
       npcs: [{ floor: 2, along: 0.45, ref: 'joss', name: 'JOSS' }] },
-    { id: 'ridge', name: 'RIDGE NEST', floors: 4, cols: 5, rows: 4, tileset: 'cave', enc: 'ridge', encRate: 0.056, darkFrom: 99, boss: 'ridgewyrm', mouth: { x: 78, y: 72 } },
-    { id: 'wreck', name: 'GULL WRECK', floors: 4, cols: 6, rows: 4, tileset: 'cave', enc: 'coast', encRate: 0.056, darkFrom: 99, boss: 'gullking', mouth: { x: 216, y: 182 } },
-    { id: 'tidevault', name: 'TIDEVAULT', floors: 6, cols: 6, rows: 5, tileset: 'cave', enc: 'coast', encRate: 0.062, darkFrom: 3, boss: 'brinesovereign', mouth: null, ferry: true },
-    { id: 'pyramid', name: 'GLASS PYRAMID', floors: 7, cols: 7, rows: 5, tileset: 'sand', enc: 'desert', encRate: 0.062, darkFrom: 4, boss: 'ashseraph', mouth: { x: 198, y: 244 } },
+    { id: 'ridge', name: 'RIDGE NEST', floors: 4, cols: 5, rows: 4, tileset: 'nest', enc: 'ridge', encRate: 0.056, darkFrom: 99, boss: 'ridgewyrm', mouth: { x: 78, y: 72 } },
+    { id: 'wreck', name: 'GULL WRECK', floors: 4, cols: 6, rows: 4, tileset: 'wreck', enc: 'coast', encRate: 0.056, darkFrom: 99, boss: 'gullking', mouth: { x: 216, y: 182 } },
+    { id: 'tidevault', name: 'TIDEVAULT', floors: 6, cols: 6, rows: 5, tileset: 'tide', enc: 'coast', encRate: 0.062, darkFrom: 3, boss: 'brinesovereign', mouth: null, ferry: true },
+    { id: 'pyramid', name: 'GLASS PYRAMID', floors: 7, cols: 7, rows: 5, tileset: 'pyramid', enc: 'desert', encRate: 0.062, darkFrom: 4, boss: 'ashseraph', mouth: { x: 198, y: 244 } },
     { id: 'icehollow', name: 'ICEHOLLOW', floors: 7, cols: 7, rows: 5, tileset: 'ice', enc: 'frost', encRate: 0.062, darkFrom: 3, boss: 'palewarden', mouth: { x: 172, y: 66 } },
-    { id: 'ruin', name: 'FIRST FLAME', floors: 6, cols: 7, rows: 5, tileset: 'dungeon', enc: 'thorn', encRate: 0.058, darkFrom: 3, boss: 'cindersaint', mouth: { x: 42, y: 60 },
+    { id: 'ruin', name: 'FIRST FLAME', floors: 6, cols: 7, rows: 5, tileset: 'fortress', enc: 'thorn', encRate: 0.058, darkFrom: 3, boss: 'cindersaint', mouth: { x: 42, y: 60 },
       chests: [{ floor: 5, along: 0.3, id: 'dawnplate', item: 'dawnplate', qty: 1 }] },
     { id: 'nightspire', name: 'NIGHTSPIRE', floors: 8, cols: 7, rows: 6, tileset: 'night', enc: 'night', encRate: 0.065, darkFrom: 2, boss: 'sovereign', mouth: { x: 248, y: 142 },
       chests: [{ floor: 3, along: 0.7, id: 'spire-balm', item: 'fullbalm', qty: 2 }] }

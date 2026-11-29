@@ -80,30 +80,108 @@
     }
   };
 
+  const JINGLES = {
+    item: {
+      bpm: 168,
+      tracks: [
+        { wave: 'square', gain: 0.09, notes: parse('C5/8 E5/8 G5/8 C6/8 E5/8 G5/4 C6/4') },
+        { wave: 'triangle', gain: 0.08, notes: parse('C4/4 E4/4 G4/4 C5/2') }
+      ]
+    },
+    spell: {
+      bpm: 180,
+      tracks: [
+        { wave: 'triangle', gain: 0.1, notes: parse('D4/8 F4/8 A4/4 C5/4 E5/8 D5/8 A4/2') },
+        { wave: 'sine', gain: 0.045, notes: parse('D3/2 A3/2 F3/2 D3/2') }
+      ]
+    },
+    level: {
+      bpm: 200,
+      tracks: [
+        { wave: 'square', gain: 0.09, notes: parse('C5/8 E5/8 G5/8 C6/4 E5/8 G5/8 C6/8 E6/4 D6/8 C6/4 G5/8 C6/2') },
+        { wave: 'triangle', gain: 0.08, notes: parse('C3/4 G3/4 E3/4 C4/2 G3/4 C4/2') }
+      ]
+    }
+  };
+
   const audio = {
     ctx: null,
     master: null,
+    musicBus: null,
+    sfxBus: null,
     muted: false,
     name: null,
     tracks: [],
     timer: null,
-    speed: 1
+    speed: 1,
+    queue: [],
+    playing: null,
+    holding: false,
+    holdAt: 0,
+    played: []
   };
 
   function ensure() {
     if (audio.ctx) return;
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
     const master = ctx.createGain();
     master.gain.value = 0.22;
     master.connect(ctx.destination);
+    const musicBus = ctx.createGain();
+    musicBus.gain.value = 1;
+    musicBus.connect(master);
+    const sfxBus = ctx.createGain();
+    sfxBus.gain.value = 1;
+    sfxBus.connect(master);
     audio.ctx = ctx;
     audio.master = master;
+    audio.musicBus = musicBus;
+    audio.sfxBus = sfxBus;
+  }
+
+  function jingleLength(def, speed) {
+    const beat = (60 / def.bpm) / (speed || 1);
+    let max = 0;
+    def.tracks.forEach(tr => {
+      let t = 0;
+      tr.notes.forEach(n => { t += n.beats * beat; });
+      if (t > max) max = t;
+    });
+    return max;
+  }
+
+  function scheduleInto(ctx, dest, def, when, speed) {
+    const beat = (60 / def.bpm) / (speed || 1);
+    let end = when;
+    def.tracks.forEach(tr => {
+      let t = when;
+      tr.notes.forEach(note => {
+        const dur = Math.max(0.03, note.beats * beat * 0.9);
+        const f = freq(note.n);
+        if (f) {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = tr.wave;
+          o.frequency.setValueAtTime(f, t);
+          g.gain.setValueAtTime(tr.gain, t);
+          g.gain.setValueAtTime(tr.gain, t + dur * 0.65);
+          g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          o.connect(g); g.connect(dest);
+          o.start(t); o.stop(t + dur + 0.02);
+        }
+        t += note.beats * beat;
+      });
+      if (t > end) end = t;
+    });
+    return end;
   }
 
   LH.audio = {
     unlock() {
       ensure();
-      if (audio.ctx.state === 'suspended') audio.ctx.resume();
+      if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
     },
     setMute(m) {
       audio.muted = !!m;
@@ -127,13 +205,37 @@
       if (audio.timer) clearInterval(audio.timer);
       audio.timer = null;
     },
+    played: audio.played,
+    jingling() { return !!(audio.playing || audio.queue.length); },
+    jingle(kind) {
+      if (audio.muted || !JINGLES[kind]) return 0;
+      this.unlock();
+      if (!audio.ctx) return 0;
+      audio.queue.push(kind);
+      if (!audio.playing) startJingle();
+      return jingleLength(JINGLES[kind], audio.speed || 1);
+    },
+    renderJingles() {
+      const rate = 44100;
+      const order = ['item', 'spell', 'level'];
+      let seconds = 0.3;
+      order.forEach(k => { seconds += jingleLength(JINGLES[k], 1) + 0.4; });
+      const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const ctx = new Ctx(1, Math.ceil(rate * seconds), rate);
+      const dest = ctx.createGain();
+      dest.gain.value = 0.45;
+      dest.connect(ctx.destination);
+      let t = 0.08;
+      order.forEach(k => { t = scheduleInto(ctx, dest, JINGLES[k], t, 1) + 0.4; });
+      return ctx.startRendering();
+    },
     sfx(kind) {
       if (!audio.ctx || audio.muted) return;
       const ctx = audio.ctx;
       const t = ctx.currentTime;
       const o = ctx.createOscillator();
       const g = ctx.createGain();
-      o.connect(g); g.connect(audio.master);
+      o.connect(g); g.connect(audio.sfxBus || audio.master);
       const blip = (f1, f2, dur, type, vol) => {
         o.type = type || 'square';
         o.frequency.setValueAtTime(f1, t);
@@ -148,7 +250,7 @@
       else if (kind === 'heal') blip(440, 660, 0.2, 'triangle', 0.08);
       else if (kind === 'menu') blip(660, 660, 0.04, 'square', 0.05);
       else if (kind === 'cancel') blip(200, 140, 0.08, 'square', 0.05);
-      else if (kind === 'chest') blip(523, 784, 0.22, 'square', 0.07);
+      else if (kind === 'chest' || kind === 'buy') blip(523, 784, 0.12, 'square', 0.06);
       else if (kind === 'level') {
         o.type = 'square';
         o.frequency.setValueAtTime(523, t);
@@ -184,13 +286,44 @@
     g.gain.setValueAtTime(gain, when);
     g.gain.setValueAtTime(gain, when + Math.max(0.02, dur * 0.7));
     g.gain.exponentialRampToValueAtTime(0.001, when + dur);
-    o.connect(g); g.connect(audio.master);
+    o.connect(g); g.connect(audio.musicBus || audio.master);
     o.start(when);
     o.stop(when + dur + 0.02);
   }
 
+  function duckMusic() {
+    if (!audio.ctx || audio.holding) return;
+    audio.holding = true;
+    audio.holdAt = audio.ctx.currentTime;
+    if (audio.musicBus) audio.musicBus.gain.setValueAtTime(0.0001, audio.holdAt);
+  }
+
+  function unduckMusic() {
+    if (!audio.ctx || !audio.holding) return;
+    const gap = audio.ctx.currentTime - audio.holdAt;
+    audio.tracks.forEach(tr => { if (tr.t < 1e12) tr.t += gap; });
+    audio.holding = false;
+    if (audio.musicBus) audio.musicBus.gain.setValueAtTime(1, audio.ctx.currentTime);
+  }
+
+  function startJingle() {
+    if (!audio.queue.length) {
+      audio.playing = null;
+      unduckMusic();
+      return;
+    }
+    const kind = audio.queue.shift();
+    duckMusic();
+    audio.playing = kind;
+    audio.played.push(kind);
+    console.info('jingle', kind);
+    const dur = jingleLength(JINGLES[kind], audio.speed || 1);
+    scheduleInto(audio.ctx, audio.sfxBus || audio.master, JINGLES[kind], audio.ctx.currentTime + 0.02, audio.speed || 1);
+    setTimeout(startJingle, Math.max(40, dur * 1000 + 30));
+  }
+
   function tick() {
-    if (!audio.ctx || audio.ctx.state !== 'running' || !audio.name) return;
+    if (!audio.ctx || audio.ctx.state !== 'running' || !audio.name || audio.holding) return;
     const tune = TUNES[audio.name];
     if (!tune) return;
     const beat = (60 / tune.bpm) / (audio.speed || 1);
