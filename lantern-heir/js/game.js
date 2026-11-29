@@ -1310,14 +1310,12 @@
   }
 
   function walkFrame(t) {
-    const beat = Math.floor((t || 0) * LH.BALANCE.walkFps) % 4;
-    if (beat === 0) return 0;
-    if (beat === 2) return 2;
-    return 1;
+    return Math.floor((t || 0) * LH.BALANCE.walkFps) % 4;
   }
 
   function heroPixel() {
-    const frame = heroMoving() ? walkFrame(walkT) : 1;
+    // Frame 1 of Nick's sheet is the stand: the feet are together.
+    const frame = heroMoving() ? walkFrame(walkT) : 0;
     if (!state) return { x: 0, y: 0, frame: frame };
     if (!step) return { x: state.x * TILE, y: state.y * TILE, frame: frame };
     const u = Math.max(0, Math.min(1, step.t / step.dur));

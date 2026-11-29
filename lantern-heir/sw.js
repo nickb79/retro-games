@@ -1,5 +1,5 @@
 /* Lantern Heir — cache the game so a loaded copy plays offline. */
-const CACHE = 'lantern-heir-v9';
+const CACHE = 'lantern-heir-v10';
 const FILES = [
   './',
   './index.html',

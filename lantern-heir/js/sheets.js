@@ -33,7 +33,8 @@
   };
   LH.whenSheets().catch(err => console.error(err));
 
-  const HERO_ROW = { down: 0, left: 1, right: 2, up: 3 };
+  /* Nick's sheet, top to bottom: up, left, right, down. Four frames each. */
+  const HERO_ROW = { up: 0, left: 1, right: 2, down: 3 };
 
   /* Sheet order matches tools/slice_sprites.py. */
   const NPC_INDEX = {
@@ -200,12 +201,21 @@
 
   function drawHero(ctx, dir, x, y, frame) {
     if (!images.hero) return;
-    const row = HERO_ROW[dir] != null ? HERO_ROW[dir] : 0;
-    let col = frame | 0;
-    if (col !== 0 && col !== 2) col = 1;
-    shadow(ctx, x, y, 32);
+    const row = HERO_ROW[dir] != null ? HERO_ROW[dir] : 3;
+    const cols = 4;
+    const cellW = (images.hero.width / cols) | 0;
+    const cellH = (images.hero.height / cols) | 0;
+    const col = Math.max(0, Math.min(cols - 1, frame | 0));
+    const dx = (x + Math.round((32 - cellW) / 2)) | 0;
+    const dy = (y + 32 - cellH) | 0;
+    ctx.fillStyle = 'rgba(8,12,16,0.45)';
+    ctx.fillRect((x + 9) | 0, (y + 29) | 0, 14, 2);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(images.hero, col * 32, row * 32, 32, 32, x | 0, y | 0, 32, 32);
+    ctx.drawImage(
+      images.hero,
+      col * cellW, row * cellH, cellW, cellH,
+      dx, dy, cellW, cellH
+    );
   }
 
   function drawNpc(ctx, sprite, x, y, dir, frame, variant) {
