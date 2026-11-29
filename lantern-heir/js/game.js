@@ -3,7 +3,7 @@
   const LH = window.LH;
   const gfx = LH.gfx;
   const T = LH.T;
-  const SAVE_KEY = 'lantern-heir-save-v1';
+  const SAVE_KEY = 'lantern-heir-save-v2';
   const SET_KEY = 'lantern-heir-settings-v1';
   const VW = 192, VH = 224, TILE = 16;
 
@@ -23,6 +23,8 @@
   let box = { active: false, lines: [], i: 0, shown: 0, ready: false, onDone: null };
   let moveT = 0;
   let hop = 0;
+  let step = null;
+  let bumped = null;
   let encCd = 0;
   let warpLock = false;
   let toast = '';
@@ -78,7 +80,7 @@
   function freshState(heroName) {
     const st = LH.START;
     return {
-      v: 1,
+      v: 2,
       name: heroName,
       map: st.map,
       x: st.x,
@@ -97,6 +99,10 @@
       items: {},
       flags: {},
       opened: {},
+      found: { firstkeep: 1 },
+      seen: '',
+      wx: 58,
+      wy: 329,
       playMs: 0,
       steps: 0,
       poison: false,
@@ -121,16 +127,101 @@
     if (state.mp > state.maxMp) state.mp = state.maxMp;
   }
 
+  let seenBits = null;
+
+  function seenLen() {
+    const w = LH.WORLD.w, h = LH.WORLD.h;
+    return (w * h + 7) >> 3;
+  }
+  function ensureSeen() {
+    const n = seenLen();
+    if (!seenBits || seenBits.length !== n) seenBits = new Uint8Array(n);
+  }
+  function seenIndex(x, y) {
+    return y * LH.WORLD.w + x;
+  }
+  function isSeen(x, y) {
+    if (!seenBits) return false;
+    if (x < 0 || y < 0 || x >= LH.WORLD.w || y >= LH.WORLD.h) return false;
+    const i = seenIndex(x, y);
+    return (seenBits[i >> 3] & (1 << (i & 7))) !== 0;
+  }
+  function revealAround(x, y) {
+    ensureSeen();
+    const R = 6;
+    const w = LH.WORLD.w, h = LH.WORLD.h;
+    for (let dy = -R; dy <= R; dy++) {
+      for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy > R * R) continue;
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const i = seenIndex(xx, yy);
+        seenBits[i >> 3] |= 1 << (i & 7);
+      }
+    }
+    if (state && LH.maps && LH.maps.world) {
+      state.found = state.found || {};
+      const lms = LH.maps.world.landmarks || [];
+      for (let i = 0; i < lms.length; i++) {
+        const lm = lms[i];
+        if (Math.abs(lm.x - x) <= R && Math.abs(lm.y - y) <= R) state.found[lm.id] = 1;
+      }
+    }
+  }
+  function packSeen() {
+    if (!seenBits) return '';
+    let out = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < seenBits.length; i += chunk) {
+      const sub = seenBits.subarray(i, Math.min(seenBits.length, i + chunk));
+      let bin = '';
+      for (let j = 0; j < sub.length; j++) bin += String.fromCharCode(sub[j]);
+      out += btoa(bin);
+      if (i + chunk < seenBits.length) out += '.';
+    }
+    return out;
+  }
+  function decodeSeen(text) {
+    ensureSeen();
+    seenBits.fill(0);
+    if (!text || typeof text !== 'string') return;
+    const parts = text.split('.');
+    let at = 0;
+    for (let p = 0; p < parts.length; p++) {
+      let bin = '';
+      try { bin = atob(parts[p]); } catch (e) { return; }
+      for (let j = 0; j < bin.length && at < seenBits.length; j++, at++) {
+        seenBits[at] = bin.charCodeAt(j);
+      }
+    }
+  }
+  function hasChart() {
+    return !!(state && LH.owned(state, 'chart'));
+  }
+
   function saveGame() {
     if (!state) return;
+    if (seenBits) state.seen = packSeen();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
   }
   function hasSave() {
-    try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; }
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return false;
+      const o = JSON.parse(raw);
+      return !!(o && o.v === 2);
+    } catch (e) { return false; }
   }
   function loadGame() {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (!raw || raw.v !== 2) {
+      mode = 'title';
+      say(['THAT SAVE IS FROM AN OLDER LAND.']);
+      return;
+    }
     state = raw;
+    state.found = state.found || {};
+    decodeSeen(state.seen);
     recompute();
     mode = 'explore';
     enterMap(state.map, state.x, state.y, true);
@@ -232,7 +323,15 @@
     state.light = false;
     encCd = 5;
     warpLock = true;
+    step = null;
     fade = 1;
+    state.found = state.found || {};
+    state.found[map.dungeon || id] = 1;
+    if (id === 'world') {
+      state.wx = x;
+      state.wy = y;
+      revealAround(x, y);
+    }
     if (!quiet) {
       toast = map.name;
       toastT = 1.5;
@@ -274,15 +373,24 @@
     const nx = dir === 'left' ? state.x - 1 : dir === 'right' ? state.x + 1 : state.x;
     const ny = dir === 'up' ? state.y - 1 : dir === 'down' ? state.y + 1 : state.y;
     if (blocked(nx, ny)) {
-      const b = (map.blocks || []).find(bl => bl.x === nx && bl.y === ny && !state.flags[bl.flag]);
-      if (b && b.deny) say([b.deny]);
-      else LH.audio.sfx('cancel');
-      return;
+      if (bumped !== dir) {
+        bumped = dir;
+        const b = (map.blocks || []).find(bl => bl.x === nx && bl.y === ny && !state.flags[bl.flag]);
+        if (b && b.deny) say([b.deny]);
+        else LH.audio.sfx('cancel');
+      }
+      return 'block';
     }
+    bumped = null;
     const w = warpAt(nx, ny);
     state.x = nx;
     state.y = ny;
     state.steps = (state.steps || 0) + 1;
+    if (map.id === 'world') {
+      state.wx = nx;
+      state.wy = ny;
+      revealAround(nx, ny);
+    }
     hop = 1;
     if (state.poison && state.steps % LH.BALANCE.poisonEvery === 0) {
       state.hp -= Math.max(1, Math.round(state.maxHp * 0.05));
@@ -294,23 +402,24 @@
       state.items.lily = (state.items.lily || 0) + 1;
       say(['YOU PICK A MARSH LILY.']);
       saveGame();
-      return;
+      return 'move';
     }
     const trig = triggerAt(nx, ny);
     if (trig && !state.flags[trig.flag]) {
       startBattle(trig.boss);
-      return;
+      return 'move';
     }
     if (w) {
       if (!warpLock) {
         warpLock = true;
         enterMap(w.to, w.tx, w.ty);
-        return;
+        return 'warp';
       }
     } else warpLock = false;
     if (encCd > 0) encCd--;
     else rollEncounter();
     if (state.steps % 3 === 0) saveGame();
+    return 'move';
   }
 
   function rollEncounter() {
@@ -400,7 +509,9 @@
     const bits = [];
     if (c.item) bits.push(LH.ITEMS[c.item].name);
     if (c.gold) bits.push(c.gold + ' GOLD');
-    say(['FOUND ' + (bits.join(' AND ') || 'DUST') + '.']);
+    const lines = ['FOUND ' + (bits.join(' AND ') || 'DUST') + '.'];
+    if (c.note) lines.push(c.note);
+    say(lines);
     saveGame();
   }
 
@@ -453,6 +564,35 @@
     const shop = LH.SHOPS[id];
     menu = { kind: 'shop', shop, tab: 'buy', cursor: 0 };
     mode = 'menu';
+  }
+
+  function gearDelta(it) {
+    if (!it) return null;
+    if (it.slot === 'weapon') {
+      const cur = (LH.ITEMS[state.weapon] || {}).atk || 0;
+      return { stat: 'ATK', d: (it.atk || 0) - cur };
+    }
+    if (it.slot === 'armor' || it.slot === 'shield') {
+      const curId = it.slot === 'armor' ? state.armor : state.shield;
+      const cur = (LH.ITEMS[curId] || {}).def || 0;
+      return { stat: 'DEF', d: (it.def || 0) - cur };
+    }
+    return null;
+  }
+  function isEquipped(id) {
+    return state.weapon === id || state.armor === id || state.shield === id || state.accessory === id;
+  }
+  function equippedLines() {
+    const name = (slot) => {
+      const it = LH.ITEMS[state[slot]];
+      return it ? it.name : 'NONE';
+    };
+    return [
+      'WPN ' + name('weapon'),
+      'ARM ' + name('armor'),
+      'SHD ' + name('shield'),
+      'RNG ' + name('accessory')
+    ];
   }
 
   function shopList() {
@@ -519,6 +659,7 @@
       cursor: 0,
       items: [
         { id: 'status', label: 'STATUS' },
+        { id: 'map', label: 'MAP' },
         { id: 'spell', label: 'SPELL' },
         { id: 'item', label: 'ITEM' },
         { id: 'equip', label: 'EQUIP' },
@@ -688,6 +829,7 @@
       psleep: 0
     };
     mode = 'battle';
+    step = null;
     LH.audio.music(proto.boss ? 'boss' : 'battle');
     saveGame();
     say([proto.name + ' DRAWS NEAR!'], () => beginCommand());
@@ -942,6 +1084,7 @@
     state.hp = state.maxHp;
     state.mp = state.maxMp;
     mode = 'explore';
+    revealAround(state.wx, state.wy);
     enterMap(LH.START.map, LH.START.x, LH.START.y);
     const queen = map.npcs.find(n => n.ref === 'queen');
     if (queen) talkNpc(queen);
@@ -970,6 +1113,53 @@
     return null;
   }
 
+  function bindPad(pad) {
+    if (!pad) return;
+    const dirs = ['up', 'down', 'left', 'right'];
+    let pid = null;
+    function dirAt(cx, cy) {
+      const padR = pad.getBoundingClientRect();
+      if (cx < padR.left - 16 || cx > padR.right + 16 || cy < padR.top - 16 || cy > padR.bottom + 16) return null;
+      const buttons = pad.querySelectorAll('button');
+      let best = null;
+      let bestD = 999;
+      for (let i = 0; i < buttons.length; i++) {
+        const r = buttons[i].getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const d = Math.hypot(cx - x, cy - y);
+        if (d < bestD) { bestD = d; best = buttons[i].dataset.k; }
+      }
+      return best;
+    }
+    function setDir(d) {
+      for (let i = 0; i < dirs.length; i++) {
+        if (dirs[i] !== d && held[dirs[i]]) release(dirs[i]);
+      }
+      if (d && !held[d]) press(d);
+    }
+    pad.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      pid = e.pointerId;
+      try { pad.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      LH.audio.unlock();
+      setDir(dirAt(e.clientX, e.clientY));
+    });
+    pad.addEventListener('pointermove', e => {
+      if (pid !== e.pointerId) return;
+      e.preventDefault();
+      setDir(dirAt(e.clientX, e.clientY));
+    });
+    const end = e => {
+      if (pid !== e.pointerId) return;
+      pid = null;
+      dirs.forEach(k => release(k));
+    };
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', end);
+  }
+
   function bindHold(el, key) {
     if (!el) return;
     el.addEventListener('pointerdown', e => {
@@ -989,6 +1179,16 @@
     z: 'a', Z: 'a', Enter: 'a', x: 'b', X: 'b', Escape: 'b', Backspace: 'b'
   };
   window.addEventListener('keydown', e => {
+    if ((e.key === 'm' || e.key === 'M') && mode === 'explore' && !box.active) {
+      e.preventDefault();
+      openWorldMap();
+      return;
+    }
+    if ((e.key === 'm' || e.key === 'M') && mode === 'map') {
+      e.preventDefault();
+      mode = 'explore';
+      return;
+    }
     const k = KEYMAP[e.key];
     if (!k) return;
     e.preventDefault();
@@ -1022,16 +1222,36 @@
     }
   }
 
+  function heroPixel() {
+    if (!state) return { x: 0, y: 0, frame: 0 };
+    if (!step) return { x: state.x * TILE, y: state.y * TILE, frame: 0 };
+    const u = Math.max(0, Math.min(1, step.t / step.dur));
+    return {
+      x: step.x0 * TILE + Math.round((step.x1 - step.x0) * TILE * u),
+      y: step.y0 * TILE + Math.round((step.y1 - step.y0) * TILE * u),
+      frame: u < 0.5 ? 0 : 1
+    };
+  }
+
+  function beginStep(dir) {
+    const ox = state.x, oy = state.y, om = state.map;
+    const result = tryMove(dir);
+    if (result === 'block') return;
+    if (result === 'move' && state.map === om && (state.x !== ox || state.y !== oy) && mode === 'explore') {
+      step = {
+        x0: ox, y0: oy, x1: state.x, y1: state.y,
+        t: 0,
+        dur: (LH.BALANCE.stepMs / 1000) / spd()
+      };
+    }
+  }
+
   function updateExplore(dt, edge) {
-    const d = dirHeld();
-    if (d) {
-      moveT -= dt;
-      if (moveT <= 0) {
-        tryMove(d);
-        moveT = (LH.BALANCE.stepMs / 1000) / spd();
-      }
-    } else moveT = 0;
-    if (hop > 0) hop = Math.max(0, hop - dt * spd() * 4);
+    if (!dirHeld()) bumped = null;
+    if (!step) {
+      const d = dirHeld();
+      if (d) beginStep(d);
+    }
     if (edge.a) interact();
     else if (edge.b) openFieldMenu();
   }
@@ -1151,6 +1371,7 @@
     const pick = items[menu.cursor];
     if (menu.kind === 'field') {
       if (pick.id === 'close') { mode = 'explore'; menu = null; }
+      else if (pick.id === 'map') { openWorldMap(); return; }
       else if (pick.id === 'status') menu = { kind: 'status', cursor: 0, items: [{ id: 'back', label: 'CLOSE' }], parent: menu };
       else if (pick.id === 'options') openOptions('field');
       else if (pick.id === 'spell') {
@@ -1207,7 +1428,7 @@
       const choices = Object.keys(LH.ITEMS).filter(id => {
         const it = LH.ITEMS[id];
         return it.slot === slot && ((state.items[id] || 0) > 0 || state[slot] === id);
-      }).map(id => ({ id, label: LH.ITEMS[id].name + (state[slot] === id ? ' *' : '') }));
+      }).map(id => ({ id, label: (state[slot] === id ? 'E ' : '') + LH.ITEMS[id].name }));
       choices.push({ id: 'none', label: 'UNEQUIP' });
       choices.push({ id: 'back', label: 'BACK' });
       menu = { kind: 'equip-pick', slot, cursor: 0, parent: menu, items: choices };
@@ -1263,6 +1484,10 @@
 
   function update(dt, edge) {
     anim += dt;
+    if (step) {
+      step.t += dt;
+      if (step.t >= step.dur) step = null;
+    }
     if (toastT > 0) toastT -= dt;
     if (fade > 0) fade = Math.max(0, fade - dt / (LH.BALANCE.fadeMs / 1000 / spd()));
     if (state && mode !== 'title' && mode !== 'name') state.playMs = (state.playMs || 0) + dt * 1000;
@@ -1275,6 +1500,128 @@
     else if (mode === 'menu') updateMenu(edge, dt);
     else if (mode === 'battle') updateBattle(edge);
     else if (mode === 'explore') updateExplore(dt, edge);
+    else if (mode === 'map') updateWorldMap(edge, dt);
+  }
+
+  const MAP_S = 2, MAP_OX = 0, MAP_OY = 16, MAP_TW = 96, MAP_TH = 104;
+  let mapCam = { x: 0, y: 0 };
+  let mapPanT = 0;
+
+  function clampMapCam() {
+    const world = LH.maps.world;
+    mapCam.x = Math.max(0, Math.min(world.w - MAP_TW, mapCam.x | 0));
+    mapCam.y = Math.max(0, Math.min(world.h - MAP_TH, mapCam.y | 0));
+  }
+
+  function openWorldMap() {
+    if (!state || box.active || mode === 'battle' || mode === 'title' || mode === 'name') return;
+    const px = state.map === 'world' ? state.x : (state.wx || 0);
+    const py = state.map === 'world' ? state.y : (state.wy || 0);
+    mapCam.x = px - (MAP_TW >> 1);
+    mapCam.y = py - (MAP_TH >> 1);
+    clampMapCam();
+    mode = 'map';
+    menu = null;
+    step = null;
+    LH.audio.sfx('menu');
+  }
+
+  function updateWorldMap(edge, dt) {
+    if (edge.b) {
+      mode = 'explore';
+      LH.audio.sfx('cancel');
+      return;
+    }
+    let dx = 0, dy = 0;
+    if (edge.left) dx = -8;
+    if (edge.right) dx = 8;
+    if (edge.up) dy = -8;
+    if (edge.down) dy = 8;
+    mapPanT -= dt;
+    const held = dirHeld();
+    if (!dx && !dy && held && mapPanT <= 0) {
+      if (held === 'left') dx = -4;
+      else if (held === 'right') dx = 4;
+      else if (held === 'up') dy = -4;
+      else if (held === 'down') dy = 4;
+      mapPanT = 0.04;
+    }
+    if (dx || dy) {
+      mapCam.x += dx;
+      mapCam.y += dy;
+      clampMapCam();
+    }
+  }
+
+  const MAP_COLOR = {
+    0: '#07060a',
+    1: '#217244',
+    2: '#143226',
+    3: '#5a6274',
+    4: '#174270',
+    5: '#c4a15a',
+    6: '#3a4a28',
+    7: '#d5e4ee',
+    8: '#c4a06a',
+    9: '#6a4030',
+    12: '#0c2418',
+    17: '#c4a06a',
+    18: '#3a5a28',
+    19: '#e8f4ff',
+    20: '#6a6088',
+    21: '#6a5080',
+    22: '#8a7048',
+    23: '#c4a06a',
+    24: '#2a2040',
+    25: '#2a241c',
+    26: '#4a3058',
+    27: '#2f7a44',
+    28: '#a04020',
+    29: '#e2c888'
+  };
+
+  function drawWorldMap() {
+    const world = LH.maps.world;
+    const chart = hasChart();
+    ctx.fillStyle = '#07060a';
+    ctx.fillRect(0, 0, VW, VH);
+    gfx.drawText(ctx, chart ? 'CHARTED' : 'MAP', 4, 4, '#f2d36a', 1);
+    gfx.drawText(ctx, 'B CLOSE', 132, 4, '#a89880', 1);
+    const x0 = mapCam.x | 0;
+    const y0 = mapCam.y | 0;
+    for (let ty = 0; ty < MAP_TH; ty++) {
+      const wy = y0 + ty;
+      if (wy < 0 || wy >= world.h) continue;
+      for (let tx = 0; tx < MAP_TW; tx++) {
+        const wx = x0 + tx;
+        if (wx < 0 || wx >= world.w) continue;
+        if (!chart && !isSeen(wx, wy)) continue;
+        const ter = world.tiles[wy * world.w + wx];
+        ctx.fillStyle = MAP_COLOR[ter] || '#217244';
+        ctx.fillRect(MAP_OX + tx * MAP_S, MAP_OY + ty * MAP_S, MAP_S, MAP_S);
+      }
+    }
+    const lms = world.landmarks || [];
+    for (let i = 0; i < lms.length; i++) {
+      const lm = lms[i];
+      const known = chart || (state.found && state.found[lm.id]);
+      if (!known) continue;
+      const sx = MAP_OX + (lm.x - x0) * MAP_S;
+      const sy = MAP_OY + (lm.y - y0) * MAP_S;
+      if (sx < MAP_OX - 2 || sy < MAP_OY - 2 || sx > VW || sy > VH) continue;
+      ctx.fillStyle = lm.kind === 'dungeon' ? '#e07070' : '#f2d36a';
+      ctx.fillRect(sx - 1, sy - 1, 4, 4);
+      ctx.fillStyle = '#1a140c';
+      ctx.fillRect(sx, sy, 2, 2);
+    }
+    const px = state.map === 'world' ? state.x : (state.wx || 0);
+    const py = state.map === 'world' ? state.y : (state.wy || 0);
+    const hx = MAP_OX + (px - x0) * MAP_S;
+    const hy = MAP_OY + (py - y0) * MAP_S;
+    ctx.fillStyle = '#1a140c';
+    ctx.fillRect(hx - 2, hy - 2, 6, 6);
+    ctx.fillStyle = '#fff2a8';
+    ctx.fillRect(hx - 1, hy - 1, 4, 4);
   }
 
   /* ---------- draw ---------- */
@@ -1285,19 +1632,22 @@
 
   function drawMap() {
     if (!map || !state) return;
-    const camX = Math.max(0, Math.min(map.w * TILE - VW, state.x * TILE - (VW >> 1) + 8));
-    const camY = Math.max(0, Math.min(map.h * TILE - VH, state.y * TILE - (VH >> 1) + 8));
+    const hp = heroPixel();
+    let camX = hp.x - (VW >> 1) + 8;
+    let camY = hp.y - (VH >> 1) + 8;
+    camX = Math.max(0, Math.min(map.w * TILE - VW, camX)) | 0;
+    camY = Math.max(0, Math.min(map.h * TILE - VH, camY)) | 0;
     const x0 = Math.max(0, (camX / TILE) | 0);
     const y0 = Math.max(0, (camY / TILE) | 0);
     const x1 = Math.min(map.w, x0 + (VW / TILE) + 2);
     const y1 = Math.min(map.h, y0 + (VH / TILE) + 2);
-    const frame = ((anim * spd()) | 0) % 2;
+    const wave = (anim * 6) | 0;
     const dark = map.dark && !state.light;
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         if (dark && (Math.abs(x - state.x) + Math.abs(y - state.y) > 3)) continue;
         const ter = map.tiles[y * map.w + x];
-        gfx.drawTile(ctx, ter, x * TILE - camX, y * TILE - camY, frame, state);
+        gfx.drawTile(ctx, ter, x * TILE - camX, y * TILE - camY, wave, state, x, y);
       }
     }
     const drawObj = (x, y, fn) => fn(x * TILE - camX, y * TILE - camY);
@@ -1334,14 +1684,17 @@
         ctx.fillRect(px + 3, py + 3, 10, 6);
       });
     });
-    const ents = map.npcs.map(n => ({ y: n.y, n })).concat([{ y: state.y, hero: true }]);
+    (map.markers || []).forEach(m => {
+      gfx.drawSign(ctx, m.kind, m.text, m.x * TILE - camX, m.y * TILE - camY);
+    });
+    const ents = map.npcs.map(n => ({ y: n.y, n })).concat([{ y: hp.y / TILE, hero: true }]);
     ents.sort((a, b) => a.y - b.y);
+    const npcFrame = (anim * 2) | 0;
     ents.forEach(e => {
       if (e.hero) {
-        const bob = hop > 0.5 ? -1 : 0;
-        gfx.drawHero(ctx, state.dir, state.x * TILE - camX, state.y * TILE - camY + bob, hop > 0 && ((anim * 8) | 0) % 2 === 0);
+        gfx.drawHero(ctx, state.dir, hp.x - camX, hp.y - camY, hp.frame);
       } else if (!dark || Math.abs(e.n.x - state.x) + Math.abs(e.n.y - state.y) <= 3) {
-        gfx.drawNpc(ctx, e.n.sprite, e.n.x * TILE - camX, e.n.y * TILE - camY);
+        gfx.drawNpc(ctx, e.n.sprite, e.n.x * TILE - camX, e.n.y * TILE - camY, e.n.dir || 'down', npcFrame % 2);
       }
     });
   }
@@ -1411,11 +1764,34 @@
       const start = Math.max(0, menu.cursor - 5);
       rows.slice(start, start + 6).forEach((r, i) => {
         const on = start + i === menu.cursor;
-        gfx.drawText(ctx, (on ? '>' : ' ') + r.label, 14, 62 + i * 12, on ? '#f2d36a' : '#f4e6c8', 1);
-        gfx.drawText(ctx, String(r.price), 132, 62 + i * 12, '#f2d36a', 1);
+        const y = 62 + i * 16;
+        gfx.drawText(ctx, (on ? '>' : ' ') + r.label, 14, y, on ? '#f2d36a' : '#f4e6c8', 1);
+        if (isEquipped(r.id)) gfx.drawText(ctx, 'E', 14 + 6 * (1 + r.label.length), y, '#f2d36a', 1);
+        const delta = gearDelta(r.item);
+        if (delta) {
+          const text = (delta.d > 0 ? '+' : '') + delta.d + ' ' + delta.stat;
+          const col = delta.d > 0 ? '#70d070' : delta.d < 0 ? '#e07070' : '#a89880';
+          gfx.drawText(ctx, text, 14, y + 8, col, 1);
+        }
+        gfx.drawText(ctx, String(r.price), 140, y, '#f2d36a', 1);
       });
       if (!rows.length) gfx.drawText(ctx, 'NOTHING', 14, 70, '#f4e6c8', 1);
       gfx.drawText(ctx, 'B CLOSE  L/R TAB', 14, 176, '#a89880', 1);
+      return;
+    }
+    if (menu.kind === 'equip' || menu.kind === 'item' || menu.kind === 'equip-pick') {
+      gfx.frameRect(ctx, 8, 22, 176, 188);
+      gfx.drawText(ctx, 'EQUIPPED', 16, 28, '#f2d36a', 1);
+      equippedLines().forEach((l, i) => {
+        gfx.drawText(ctx, l, 16, 40 + i * 10, '#f4e6c8', 1);
+      });
+      const rows = menuItemsNow();
+      const start = Math.max(0, (menu.cursor || 0) - 5);
+      rows.slice(start, start + 6).forEach((r, i) => {
+        const on = start + i === menu.cursor;
+        const col = r.disabled ? '#6a6058' : on ? '#f2d36a' : '#f4e6c8';
+        gfx.drawText(ctx, (on ? '> ' : '  ') + (r.label || ''), 16, 86 + i * 12, col, 1);
+      });
       return;
     }
     const title = menu.kind === 'options' ? 'OPTIONS' : menu.kind === 'choice' ? 'CHOOSE' : '';
@@ -1441,10 +1817,10 @@
       'ATK ' + state.atk + ' DEF ' + state.def,
       'AGI ' + state.agi + ' WIS ' + state.wis,
       'GOLD ' + state.gold,
-      w ? w.name : 'NO WEAPON',
-      a ? a.name : 'NO ARMOR',
-      sh ? sh.name : 'NO SHIELD',
-      ac ? ac.name : 'NO RING',
+      w ? 'E ' + w.name : 'NO WEAPON',
+      a ? 'E ' + a.name : 'NO ARMOR',
+      sh ? 'E ' + sh.name : 'NO SHIELD',
+      ac ? 'E ' + ac.name : 'NO RING',
       'LAMPS ' + LH.lampsSet(state) + '/5',
       'TIME ' + mins + ' MIN'
     ];
@@ -1531,7 +1907,9 @@
 
   function draw() {
     clear();
-    if (mode === 'title') drawTitle();
+    if (mode === 'map') {
+      drawWorldMap();
+    } else if (mode === 'title') drawTitle();
     else if (mode === 'name') drawName();
     else if (mode === 'battle' || (battle && box.active && mode === 'battle')) {
       drawBattle();
@@ -1554,6 +1932,16 @@
     const root = document.documentElement;
     root.dataset.mode = mode;
     root.dataset.box = box.active ? '1' : '0';
+    if (state && mode === 'explore') {
+      const hp = heroPixel();
+      root.dataset.offx = String(hp.x - state.x * TILE);
+      root.dataset.offy = String(hp.y - state.y * TILE);
+      root.dataset.walking = step ? '1' : '0';
+    } else {
+      root.dataset.offx = '0';
+      root.dataset.offy = '0';
+      root.dataset.walking = '0';
+    }
     root.dataset.boxi = String(box.i);
     root.dataset.boxn = String(box.lines.length);
     root.dataset.speed = String(settings.speed);
@@ -1599,9 +1987,18 @@
     LH.buildAll();
     if (LH.buildErrors && LH.buildErrors.length) console.warn(LH.buildErrors);
     saveSettings();
-    document.querySelectorAll('#dpad button').forEach(b => bindHold(b, b.dataset.k));
+    bindPad(document.getElementById('dpad'));
     bindHold(document.getElementById('btn-a'), 'a');
     bindHold(document.getElementById('btn-b'), 'b');
+    const mapBtn = document.getElementById('btn-map');
+    if (mapBtn) {
+      mapBtn.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        LH.audio.unlock();
+        if (mode === 'map') mode = 'explore';
+        else openWorldMap();
+      });
+    }
     document.getElementById('btn-mute').addEventListener('pointerdown', e => {
       e.preventDefault();
       settings.mute = !settings.mute;
