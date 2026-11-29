@@ -157,20 +157,6 @@
     return choke;
   }
 
-  /* Organic land. Radii are the maximum coast; noise only pulls the edge in,
-     so neighboring blobs keep a mountain or sea gap for the roads. */
-  const BLOBS = [
-    { id: 'vale', cx: 76, cy: 342, rx: 70, ry: 58, ter: T.GRASS },
-    { id: 'meadow', cx: 298, cy: 342, rx: 64, ry: 52, ter: T.GRASS },
-    { id: 'salt', cx: 342, cy: 207, rx: 60, ry: 52, ter: T.GRASS },
-    { id: 'marsh', cx: 84, cy: 467, rx: 84, ry: 52, ter: T.SWAMP },
-    { id: 'desert', cx: 313, cy: 467, rx: 78, ry: 48, ter: T.SAND },
-    { id: 'peaks', cx: 206, cy: 76, rx: 64, ry: 64, ter: T.GRASS },
-    { id: 'frost', cx: 344, cy: 70, rx: 50, ry: 52, ter: T.SNOW },
-    { id: 'thorn', cx: 66, cy: 72, rx: 48, ry: 54, ter: T.FOREST },
-    { id: 'night', cx: 340, cy: 130, rx: 26, ry: 14, ter: T.CRACK }
-  ];
-
   function fbm(x, y) {
     function vn(px, py) {
       const x0 = Math.floor(px), y0 = Math.floor(py);
@@ -184,275 +170,753 @@
     return vn(x * 0.045, y * 0.045) * 0.55 + vn(x * 0.09 + 19, y * 0.09) * 0.3 + vn(x * 0.17, y * 0.17 + 7) * 0.15;
   }
 
-  function ellip(b, x, y) {
-    const dx = (x - b.cx) / b.rx;
-    const dy = (y - b.cy) / b.ry;
-    return dx * dx + dy * dy;
-  }
+  /*
+   * One continent. Doors are the south edge of each house. Mouths are cave tiles.
+   * Gates, not roads, separate the regions: a mountain spine (hooks), a thorn
+   * wall (shears), a whiteout (cloak), a river (dew lamp, then the nail bridge),
+   * a peninsula wall (stone lamp), a sandstorm (sun lens), and a night shoal.
+   */
+  LH.PLACES = {
+    castle: [70, 148],
+    sanctum: [150, 150],
+    millhaven: [52, 168],
+    dewspring: [80, 176],
+    fairhollow: [172, 172],
+    chapel: [156, 186],
+    chart: [134, 130],
+    reedmarket: [60, 220],
+    mirefen: [92, 234],
+    ashmarket: [168, 218],
+    pyramid: [198, 244],
+    stonehearth: [104, 68],
+    crypt: [136, 60],
+    ridge: [78, 72],
+    whitehearth: [148, 80],
+    icehollow: [172, 66],
+    thornrest: [48, 74],
+    ruin: [42, 60],
+    saltwharf: [206, 168],
+    wreck: [216, 182],
+    vigil: [204, 176],
+    nightspire: [248, 142],
+    locket: [90, 162],
+    pelt: [122, 70],
+    valeCache: [44, 156],
+    meadowCache: [164, 156],
+    saltCache: [210, 158],
+    ashCache: [160, 224],
+    fountVale: [78, 136],
+    fountMarsh: [48, 228],
+    fountPeaks: [90, 62],
+    fountFrost: [170, 72],
+    lily1: [52, 228],
+    lily2: [74, 236],
+    lily3: [104, 226],
+    tidevault: [212, 176]
+  };
 
-  function inBlob(b, x, y) {
-    const wx = Math.round((fbm(x * 0.07, y * 0.07) - 0.5) * 18);
-    const wy = Math.round((fbm(x * 0.07 + 25, y * 0.07) - 0.5) * 18);
-    const n = fbm(x + b.cx * 0.1, y + b.cy * 0.1);
-    const r = 0.84 + n * 0.16;
-    if (ellip(b, x, y) > 1.04 * 1.04) return false;
-    return ellip(b, x + wx, y + wy) < r * r;
-  }
-
-  function blobAt(x, y) {
-    for (let i = 0; i < BLOBS.length; i++) {
-      if (inBlob(BLOBS[i], x, y)) return BLOBS[i];
+  function fillPoly(map, pts, ter, bucket) {
+    let minY = 1e9, maxY = -1e9;
+    for (let i = 0; i < pts.length; i++) {
+      if (pts[i][1] < minY) minY = pts[i][1];
+      if (pts[i][1] > maxY) maxY = pts[i][1];
     }
-    return null;
+    minY = Math.max(0, Math.floor(minY));
+    maxY = Math.min(map.h - 1, Math.ceil(maxY));
+    for (let y = minY; y <= maxY; y++) {
+      const xs = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const y0 = a[1], y1 = b[1];
+        if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) {
+          const t = (y + 0.5 - y0) / (y1 - y0);
+          xs.push(a[0] + t * (b[0] - a[0]));
+        }
+      }
+      xs.sort((p, q) => p - q);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const x0 = Math.max(0, Math.ceil(xs[k]));
+        const x1 = Math.min(map.w - 1, Math.floor(xs[k + 1]));
+        for (let x = x0; x <= x1; x++) {
+          setTile(map, x, y, ter);
+          if (bucket) bucket.push(x, y);
+        }
+      }
+    }
   }
 
-  function inRoadBand(spec, x, y) {
-    for (let r = 0; r < spec.roads.length; r++) {
-      const segs = spec.roads[r].segs;
-      for (let s = 0; s < segs.length; s++) {
-        const seg = segs[s];
-        const n = fbm(x * 0.3 + 4, y * 0.3);
-        const reach = ((seg.amp | 0) + 8) * (0.45 + n * 0.85);
-        if (seg.axis === 'h') {
-          const lo = Math.min(seg.x1, seg.x2) - 2;
-          const hi = Math.max(seg.x1, seg.x2) + 2;
-          if (x >= lo && x <= hi && Math.abs(y - seg.y) <= reach) return true;
-        } else {
-          const lo = Math.min(seg.y1, seg.y2) - 2;
-          const hi = Math.max(seg.y1, seg.y2) + 2;
-          if (y >= lo && y <= hi && Math.abs(x - seg.x) <= reach) return true;
-        }
+  function jitterRing(pts, amp, step) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      out.push([a[0], a[1]]);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const steps = Math.max(1, Math.round(len / step));
+      const ox = -(b[1] - a[1]) / len, oy = (b[0] - a[0]) / len;
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const px = a[0] + (b[0] - a[0]) * t;
+        const py = a[1] + (b[1] - a[1]) * t;
+        const j = (fbm(px * 0.8, py * 0.8) - 0.5) * 2 * amp;
+        out.push([Math.round(px + ox * j), Math.round(py + oy * j)]);
+      }
+    }
+    return out;
+  }
+
+  /* Original land, so a ridge stops at the coast instead of paving the sea. */
+  let landMask = null;
+  function nearOriginalLand(map, x, y, rad) {
+    for (let dy = -rad; dy <= rad; dy++) {
+      for (let dx = -rad; dx <= rad; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= map.w || yy >= map.h) continue;
+        if (landMask[idx(map.w, xx, yy)]) return true;
       }
     }
     return false;
   }
 
+  /* radAt(along 0..1) is the stamp radius. seaLimit keeps the stroke within that many tiles of the coast. */
+  function stroke(map, pts, radAt, ter, seaLimit, wobble) {
+    let total = 0;
+    const segLen = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      segLen.push(len);
+      total += len;
+    }
+    let walked = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const len = segLen[i] || 1;
+      const steps = Math.max(1, Math.ceil(len));
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const ox = -dy / len, oy = dx / len;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const along = total ? (walked + len * t) / total : 0;
+        let x = a[0] + dx * t;
+        let y = a[1] + dy * t;
+        const mag = ((hash(Math.round(x * 2), Math.round(y * 2)) % 5) - 2) * (wobble || 0);
+        x += ox * mag;
+        y += oy * mag;
+        const cx = Math.round(x), cy = Math.round(y);
+        if (seaLimit && landMask && !nearOriginalLand(map, cx, cy, seaLimit)) continue;
+        const rad = radAt(along);
+        const r = Math.ceil(rad);
+        for (let yy = cy - r; yy <= cy + r; yy++) {
+          for (let xx = cx - r; xx <= cx + r; xx++) {
+            if ((xx - x) * (xx - x) + (yy - y) * (yy - y) <= rad * rad) setTile(map, xx, yy, ter);
+          }
+        }
+      }
+      walked += len;
+    }
+  }
+
+  function gnaw(map) {
+    const W = map.w, H = map.h;
+    const src = map.tiles;
+    const next = new Uint8Array(src);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        const land = src[i] !== T.WATER;
+        let edge = false;
+        if (src[i + 1] === T.WATER || src[i - 1] === T.WATER || src[i + W] === T.WATER || src[i - W] === T.WATER) {
+          edge = land || src[i] === T.WATER;
+        }
+        if (!edge) continue;
+        const n = fbm(x * 1.4, y * 1.4);
+        if (land && n < 0.34) next[i] = T.WATER;
+      }
+    }
+    map.tiles.set(next);
+  }
+
+  function cullIslets(map, minSize) {
+    const W = map.w, H = map.h;
+    const seen = new Uint8Array(W * H);
+    let keepId = -1, keepN = 0;
+    const blobs = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i0 = idx(W, x, y);
+        if (seen[i0] || map.tiles[i0] === T.WATER || map.tiles[i0] === T.NONE) continue;
+        const cells = [[x, y]];
+        seen[i0] = 1;
+        for (let qi = 0; qi < cells.length; qi++) {
+          const cx = cells[qi][0], cy = cells[qi][1];
+          const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+          for (let k = 0; k < 8; k += 2) {
+            const nx = cx + dirs[k], ny = cy + dirs[k + 1];
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const i = idx(W, nx, ny);
+            if (seen[i] || map.tiles[i] === T.WATER || map.tiles[i] === T.NONE) continue;
+            seen[i] = 1;
+            cells.push([nx, ny]);
+          }
+        }
+        blobs.push(cells);
+        if (cells.length > keepN) { keepN = cells.length; keepId = blobs.length - 1; }
+      }
+    }
+    for (let b = 0; b < blobs.length; b++) {
+      if (b === keepId || blobs[b].length >= minSize) continue;
+      for (let c = 0; c < blobs[b].length; c++) setTile(map, blobs[b][c][0], blobs[b][c][1], T.WATER);
+    }
+  }
+
+  function fillSmallWater(map, maxSize) {
+    const W = map.w, H = map.h;
+    const seen = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i0 = idx(W, x, y);
+        if (seen[i0] || map.tiles[i0] !== T.WATER) continue;
+        const q = [[x, y]];
+        const cells = [[x, y]];
+        seen[i0] = 1;
+        let border = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+        for (let qi = 0; qi < q.length; qi++) {
+          const cx = q[qi][0], cy = q[qi][1];
+          const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+          for (let k = 0; k < 8; k += 2) {
+            const nx = cx + dirs[k], ny = cy + dirs[k + 1];
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) { border = true; continue; }
+            const i = idx(W, nx, ny);
+            if (seen[i] || map.tiles[i] !== T.WATER) continue;
+            seen[i] = 1;
+            if (nx === 0 || ny === 0 || nx === W - 1 || ny === H - 1) border = true;
+            q.push([nx, ny]);
+            cells.push([nx, ny]);
+          }
+        }
+        if (!border && cells.length <= maxSize) {
+          for (let c = 0; c < cells.length; c++) setTile(map, cells[c][0], cells[c][1], T.GRASS);
+        }
+      }
+    }
+  }
+
+  function oceanMask(map) {
+    const W = map.w, H = map.h;
+    const ocean = new Uint8Array(W * H);
+    const q = [[0, 0]];
+    ocean[0] = 1;
+    for (let qi = 0; qi < q.length; qi++) {
+      const x = q[qi][0], y = q[qi][1];
+      const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+      for (let k = 0; k < 8; k += 2) {
+        const nx = x + dirs[k], ny = y + dirs[k + 1];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const i = idx(W, nx, ny);
+        if (ocean[i] || map.tiles[i] !== T.WATER) continue;
+        ocean[i] = 1;
+        q.push([nx, ny]);
+      }
+    }
+    return ocean;
+  }
+
+  function plugGaps(map, ter, x0, y0, x1, y1) {
+    const extra = [];
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (getTile(map, x, y) !== ter) continue;
+        const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+        for (let k = 0; k < 8; k += 2) {
+          const nx = x + dirs[k], ny = y + dirs[k + 1];
+          const t = getTile(map, nx, ny);
+          if (t !== T.GRASS && t !== T.HILL && t !== T.FOREST && t !== T.SHORE && t !== T.FLOWER && t !== T.SAND && t !== T.SNOW && t !== T.SWAMP) continue;
+          let m = 0;
+          for (let e = 0; e < 8; e += 2) {
+            if (getTile(map, nx + dirs[e], ny + dirs[e + 1]) === ter) m++;
+          }
+          if (m >= 2) extra.push([nx, ny]);
+        }
+      }
+    }
+    for (let i = 0; i < extra.length; i++) setTile(map, extra[i][0], extra[i][1], ter);
+  }
+
+  function boreColumn(map, x, ySouth, yNorth, gate) {
+    let first = -1, last = -1, hits = 0;
+    for (let y = ySouth; y >= yNorth; y--) {
+      const t = getTile(map, x, y);
+      if (t === T.MOUNTAIN || t === T.HILL) {
+        if (first < 0) first = y;
+        last = y;
+        hits++;
+      }
+    }
+    return { hits, first, last };
+  }
+
+  function boreVertical(map, x, ySouth, yNorth, gate) {
+    let bestX = x, best = -1;
+    for (let dx = -4; dx <= 4; dx++) {
+      const info = boreColumn(map, x + dx, ySouth, yNorth, gate);
+      if (info.hits > best) { best = info.hits; bestX = x + dx; }
+    }
+    const info = boreColumn(map, bestX, ySouth, yNorth, gate);
+    if (info.first < 0) return 0;
+    for (let y = info.first; y >= info.last; y--) setTile(map, bestX, y, gate);
+    return info.hits;
+  }
+
+  function boreRow(map, y, xWest, xEast) {
+    let first = -1, last = -1, hits = 0;
+    for (let x = xWest; x <= xEast; x++) {
+      const t = getTile(map, x, y);
+      if (t === T.MOUNTAIN || t === T.HILL) {
+        if (first < 0) first = x;
+        last = x;
+        hits++;
+      }
+    }
+    return { hits, first, last };
+  }
+
+  function boreHorizontal(map, y, xWest, xEast, gate) {
+    let bestY = y, best = -1;
+    for (let dy = -4; dy <= 4; dy++) {
+      const info = boreRow(map, y + dy, xWest, xEast);
+      if (info.hits > best) { best = info.hits; bestY = y + dy; }
+    }
+    const info = boreRow(map, bestY, xWest, xEast);
+    if (info.first < 0) return 0;
+    for (let x = info.first; x <= info.last; x++) setTile(map, x, bestY, gate);
+    return info.hits;
+  }
+
+  function fordBox(map, x, y, gate, r) {
+    let n = 0;
+    let bx = x, by = y, best = 99;
+    for (let dy = -6; dy <= 6; dy++) {
+      for (let dx = -6; dx <= 6; dx++) {
+        if (getTile(map, x + dx, y + dy) === T.WATER && Math.abs(dx) + Math.abs(dy) < best) {
+          best = Math.abs(dx) + Math.abs(dy);
+          bx = x + dx;
+          by = y + dy;
+        }
+      }
+    }
+    if (best === 99) return 0;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (getTile(map, bx + dx, by + dy) === T.WATER) {
+          setTile(map, bx + dx, by + dy, gate);
+          n++;
+        }
+      }
+    }
+    return n;
+  }
+
+  /* Shortest water path from the salt peninsula to the night island. */
+  function connectShoal(map) {
+    const W = map.w, H = map.h;
+    const seen = new Int32Array(W * H);
+    seen.fill(-1);
+    const qx = [], qy = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = idx(W, x, y);
+        const t = map.tiles[i];
+        if (t === T.WATER || t === T.NONE || t === T.MOUNTAIN) continue;
+        if (map.regionNames[map.region[i]] !== 'coast') continue;
+        seen[i] = -2;
+        qx.push(x);
+        qy.push(y);
+      }
+    }
+    const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+    for (let qi = 0; qi < qx.length; qi++) {
+      const x = qx[qi], y = qy[qi];
+      for (let k = 0; k < 8; k += 2) {
+        const nx = x + dirs[k], ny = y + dirs[k + 1];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const i = idx(W, nx, ny);
+        if (seen[i] !== -1) continue;
+        const t = map.tiles[i];
+        if (t !== T.WATER && t !== T.NIGHT && map.regionNames[map.region[i]] === 'night') {
+          let cx = x, cy = y, guard = 0;
+          while (guard++ < 30) {
+            const ci = idx(W, cx, cy);
+            if (map.tiles[ci] === T.WATER || map.tiles[ci] === T.NIGHT) setTile(map, cx, cy, T.NIGHT);
+            if (seen[ci] === -2) return;
+            const p = seen[ci];
+            cx = p % W;
+            cy = (p / W) | 0;
+          }
+          return;
+        }
+        if (t === T.WATER || t === T.NIGHT) {
+          seen[i] = idx(W, x, y);
+          qx.push(nx);
+          qy.push(ny);
+        }
+      }
+    }
+    LH.buildErrors.push('shoal missed');
+  }
+
+  function findTile(map, x, y, pred) {
+    for (let r = 0; r < 10; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (pred(getTile(map, x + dx, y + dy), x + dx, y + dy)) return [x + dx, y + dy];
+        }
+      }
+    }
+    return null;
+  }
+
+  function paintBasin(map, sx, sy, ter, keep) {
+    const start = findTile(map, sx, sy, t => t === T.GRASS || t === T.FLOWER);
+    if (!start) return 0;
+    const seen = new Uint8Array(map.w * map.h);
+    const q = [start];
+    seen[idx(map.w, start[0], start[1])] = 1;
+    let n = 0;
+    for (let qi = 0; qi < q.length; qi++) {
+      const x = q[qi][0], y = q[qi][1];
+      const t = getTile(map, x, y);
+      if ((t === T.GRASS || t === T.FLOWER) && (hash(x, y) % 10) >= keep) {
+        setTile(map, x, y, ter);
+        n++;
+      }
+      const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+      for (let k = 0; k < 8; k += 2) {
+        const nx = x + dirs[k], ny = y + dirs[k + 1];
+        if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
+        const i = idx(map.w, nx, ny);
+        if (seen[i]) continue;
+        const nt = map.tiles[i];
+        if (nt !== T.GRASS && nt !== T.FLOWER && nt !== ter) continue;
+        seen[i] = 1;
+        q.push([nx, ny]);
+      }
+    }
+    return n;
+  }
+
+  function floodRegion(map, sx, sy, name) {
+    const id = map.regionNames.indexOf(name);
+    const wall = t => t === T.WATER || t === T.SHALLOW || t === T.MOUNTAIN || t === T.CLIFF ||
+      t === T.THORN || t === T.WHITEOUT || t === T.DUSK || t === T.SLIDE || t === T.BRIDGE ||
+      t === T.NIGHT || t === T.STORM || t === T.NONE || t === T.LAVA;
+    const start = findTile(map, sx, sy, (t, x, y) => !wall(t) && map.region[idx(map.w, x, y)] === 0);
+    if (!start) return 0;
+    const q = [start];
+    map.region[idx(map.w, start[0], start[1])] = id;
+    let n = 0;
+    for (let qi = 0; qi < q.length; qi++) {
+      const x = q[qi][0], y = q[qi][1];
+      n++;
+      const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+      for (let k = 0; k < 8; k += 2) {
+        const nx = x + dirs[k], ny = y + dirs[k + 1];
+        if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
+        const i = idx(map.w, nx, ny);
+        if (map.region[i] || wall(map.tiles[i])) continue;
+        map.region[i] = id;
+        q.push([nx, ny]);
+      }
+    }
+    return n;
+  }
+
+  function prepRect(map, x0, y0, x1, y1, label) {
+    const counts = {};
+    let bestT = T.GRASS, best = 0, land = 0, n = 0;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        n++;
+        const t = getTile(map, x, y);
+        if (t !== T.WATER && t !== T.NONE && t !== T.MOUNTAIN) land++;
+        if (t === T.GRASS || t === T.FOREST || t === T.SAND || t === T.SNOW || t === T.SWAMP || t === T.SHORE || t === T.HILL || t === T.FLOWER || t === T.CRACK) {
+          counts[t] = (counts[t] || 0) + 1;
+          if (counts[t] > best) { best = counts[t]; bestT = t; }
+        }
+      }
+    }
+    if (land < n * 0.45) {
+      LH.buildErrors.push('off land ' + label);
+      return false;
+    }
+    if (bestT === T.HILL || bestT === T.FOREST || bestT === T.SHORE || bestT === T.FLOWER) bestT = T.GRASS;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const t = getTile(map, x, y);
+        if (t === T.CLIFF || t === T.THORN || t === T.WHITEOUT || t === T.STORM || t === T.DUSK || t === T.SLIDE || t === T.BRIDGE || t === T.NIGHT) continue;
+        setTile(map, x, y, bestT);
+      }
+    }
+    return true;
+  }
+
+  function trail(map, pts) {
+    let n = 0;
+    function ok(t) {
+      return t === T.GRASS || t === T.FOREST || t === T.HILL || t === T.SAND || t === T.SNOW ||
+        t === T.SWAMP || t === T.SHORE || t === T.FLOWER;
+    }
+    for (let i = 0; i < pts.length - 1 && n < 12; i++) {
+      let x = pts[i][0] | 0, y = pts[i][1] | 0;
+      const x2 = pts[i + 1][0] | 0, y2 = pts[i + 1][1] | 0;
+      let guard = 0;
+      while ((x !== x2 || y !== y2) && n < 12 && guard++ < 40) {
+        let nx = x, ny = y;
+        if (Math.abs(x2 - x) >= Math.abs(y2 - y)) {
+          if ((hash(x + 3, y) % 5) === 0 && y !== y2) ny += Math.sign(y2 - y);
+          else nx += Math.sign(x2 - x);
+        } else if ((hash(x, y + 3) % 5) === 0 && x !== x2) nx += Math.sign(x2 - x);
+        else ny += Math.sign(y2 - y);
+        if (!ok(getTile(map, nx, ny))) return;
+        setTile(map, nx, ny, T.ROAD);
+        n++;
+        x = nx;
+        y = ny;
+      }
+    }
+  }
+
   function buildOverworld(maps) {
+    LH.buildErrors = LH.buildErrors || [];
     const spec = LH.WORLD;
     const map = makeMap('world', 'DUSKREACH', spec.w, spec.h);
     map.region = new Uint8Array(spec.w * spec.h);
     map.landmarks = [];
-    const names = ['none', 'vale', 'meadow', 'salt', 'marsh', 'desert', 'peaks', 'frost', 'thorn', 'night'];
-    const rindex = {};
-    names.forEach((n, i) => { rindex[n] = i; });
-    map.regionNames = names;
+    map.regionNames = ['none', 'vale', 'meadow', 'coast', 'marsh', 'desert', 'peaks', 'frost', 'thorn', 'night'];
     map.tiles.fill(T.WATER);
-
-    for (let y = 0; y < spec.h; y++) {
-      for (let x = 0; x < spec.w; x++) {
-        const b = blobAt(x, y);
-        const i = idx(spec.w, x, y);
-        if (b) {
-          let ter = b.ter;
-          const hv = hash(x, y) % 100;
-          if (ter === T.GRASS && hv < 7) ter = T.FLOWER;
-          if (ter === T.GRASS && fbm(x + 80, y) > 0.74) ter = T.FOREST;
-          if (ter === T.FOREST && fbm(x, y + 40) > 0.78 && hv < 18) ter = T.TREE;
-          if ((ter === T.GRASS || ter === T.FOREST || ter === T.SAND) && fbm(x, y + 220) > 0.88 && hv < 12) ter = T.MOUNTAIN;
-          map.tiles[i] = ter;
-          map.region[i] = rindex[b.id] || 0;
-        }
-      }
-    }
-
-    /* A narrow bed under the winding road, so a pinched range cannot drop the path into the sea. */
-    spec.roads.forEach(road => {
-      road.segs.forEach(seg => {
-        const pts = switchback(seg);
-        for (let i = 0; i < pts.length - 1; i++) {
-          let x = pts[i][0], y = pts[i][1];
-          const x2 = pts[i + 1][0], y2 = pts[i + 1][1];
-          const dx = Math.sign(x2 - x), dy = Math.sign(y2 - y);
-          const stamp = (sx, sy) => {
-            const rad = 4 + (hash(sx, sy) % 3);
-            for (let oy = -rad; oy <= rad; oy++) {
-              for (let ox = -rad; ox <= rad; ox++) {
-                if (ox * ox + oy * oy > rad * rad) continue;
-                if (getTile(map, sx + ox, sy + oy) === T.WATER) setTile(map, sx + ox, sy + oy, T.MOUNTAIN);
-              }
-            }
-          };
-          stamp(x, y);
-          let guard = 0;
-          while ((x !== x2 || y !== y2) && guard++ < 4000) {
-            x += dx; y += dy;
-            stamp(x, y);
-          }
-        }
-      });
+    LH.DUNGEONS.forEach(d => {
+      const p = LH.PLACES[d.id];
+      if (p && d.mouth) d.mouth = { x: p[0], y: p[1] };
     });
 
-    /* A peninsula off the meadow and a small island, painted only onto open sea. */
-    function paintOntoSea(cx, cy, rx, ry, ter, region) {
-      for (let y = cy - ry - 2; y <= cy + ry + 2; y++) {
-        for (let x = cx - rx - 2; x <= cx + rx + 2; x++) {
-          if (getTile(map, x, y) !== T.WATER) continue;
-          const dx = (x - cx) / rx, dy = (y - cy) / ry;
-          const n = fbm(x + 11, y + 13);
-          if (dx * dx + dy * dy < (0.85 + n * 0.15) * (0.85 + n * 0.15)) {
-            setTile(map, x, y, ter);
-            const i = idx(spec.w, x, y);
-            if (map.region[i] === 0) map.region[i] = rindex[region] || 0;
-          }
-        }
-      }
-    }
-    paintOntoSea(378, 338, 18, 10, T.GRASS, 'meadow');
-    paintOntoSea(28, 210, 16, 11, T.GRASS, 'vale');
-
-    /* Lakes and a marsh river. Skip tiles that will hold a person, a chest, or a road. */
-    const reserved = [
-      [58, 328], [46, 358], [96, 348], [108, 362], [40, 312], [36, 370],
-      [318, 322], [286, 348], [300, 360], [262, 366], [274, 318],
-      [55, 455], [118, 470], [36, 478], [36, 492], [96, 490], [78, 448],
-      [276, 448], [310, 488], [260, 450],
-      [190, 78], [230, 55], [175, 110], [200, 46],
-      [322, 70], [368, 58], [330, 40], [318, 96],
-      [50, 74], [88, 42],
-      [316, 190], [360, 206], [352, 214], [308, 180],
-      [340, 134], [64, 330], [52, 360]
+    const COAST = [
+      [48, 34], [34, 48], [26, 64], [40, 78], [24, 92], [38, 106],
+      [54, 118], [32, 132], [20, 148], [36, 162], [22, 176],
+      [42, 190], [26, 204], [44, 218], [30, 232], [48, 246], [34, 258],
+      [56, 250], [72, 264], [88, 248], [104, 262], [120, 246],
+      [136, 260], [152, 244], [168, 258], [184, 242], [200, 254],
+      [214, 238], [202, 224], [220, 210], [206, 196],
+      [222, 182], [210, 168], [228, 156], [214, 142], [200, 150],
+      [186, 136], [198, 122], [180, 110], [192, 96],
+      [174, 82], [188, 68], [170, 54], [152, 66],
+      [136, 48], [120, 62], [104, 44], [88, 58], [72, 42], [58, 54]
     ];
-    function reservedAt(x, y) {
-      for (let i = 0; i < reserved.length; i++) {
-        const p = reserved[i];
-        if (Math.abs(p[0] - x) <= 3 && Math.abs(p[1] - y) <= 3) return true;
-      }
-      return false;
-    }
-    function digLake(cx, cy, rx, ry) {
-      for (let y = cy - ry; y <= cy + ry; y++) {
-        for (let x = cx - rx; x <= cx + rx; x++) {
-          const dx = (x - cx) / rx, dy = (y - cy) / ry;
-          if (dx * dx + dy * dy > 1) continue;
-          if (reservedAt(x, y) || inRoadBand(spec, x, y)) continue;
-          const t = getTile(map, x, y);
-          if (t === T.GRASS || t === T.FLOWER || t === T.FOREST || t === T.SWAMP || t === T.SAND || t === T.SNOW) {
-            setTile(map, x, y, T.WATER);
-          }
-        }
-      }
-    }
-    digLake(100, 368, 5, 3);
-    digLake(250, 330, 4, 3);
-    digLake(120, 455, 4, 6);
-    digLake(186, 90, 4, 3);
-    let rx = 128, ry = 448;
-    for (let n = 0; n < 70; n++) {
-      rx += (hash(n, 8) % 3) - 1;
-      ry += 1;
-      if (rx < 112) rx = 112;
-      if (rx > 140) rx = 140;
-      if (!reservedAt(rx, ry) && !inRoadBand(spec, rx, ry)) {
-        const t = getTile(map, rx, ry);
-        if (t === T.SWAMP || t === T.GRASS || t === T.FLOWER) setTile(map, rx, ry, T.WATER);
-      }
+    fillPoly(map, jitterRing(COAST, 7, 6), T.GRASS);
+    gnaw(map);
+    gnaw(map);
+    cullIslets(map, 80);
+    fillSmallWater(map, 24);
+
+    const WEST_ISLE = [[8, 154], [18, 146], [28, 156], [24, 170], [12, 176], [4, 164]];
+    const NIGHT_ISLE = [[230, 132], [244, 122], [260, 136], [254, 154], [238, 160], [226, 146]];
+    const SOUTH_ISLE = [[246, 246], [258, 238], [268, 250], [256, 262], [244, 256]];
+    fillPoly(map, jitterRing(WEST_ISLE, 3, 6), T.GRASS);
+    const nightCells = [];
+    fillPoly(map, jitterRing(NIGHT_ISLE, 3, 6), T.GRASS, nightCells);
+    fillPoly(map, jitterRing(SOUTH_ISLE, 3, 6), T.GRASS);
+    const ocean = oceanMask(map);
+    landMask = new Uint8Array(map.w * map.h);
+    for (let i = 0; i < map.tiles.length; i++) {
+      landMask[i] = (map.tiles[i] !== T.WATER && map.tiles[i] !== T.NONE) ? 1 : 0;
     }
 
-    /* Keep every town, mouth, chest, and spring on open ground. */
-    const byId = {};
-    BLOBS.forEach(b => { byId[b.id] = b; });
-    const pads = [
-      ['vale', 58, 328], ['vale', 46, 358], ['vale', 96, 348], ['vale', 108, 362], ['vale', 40, 312], ['vale', 36, 370],
-      ['meadow', 318, 322], ['meadow', 286, 348], ['meadow', 300, 360], ['meadow', 262, 366], ['meadow', 274, 318],
-      ['marsh', 55, 455], ['marsh', 118, 470], ['marsh', 36, 478], ['marsh', 36, 492], ['marsh', 96, 490], ['marsh', 78, 448],
-      ['desert', 276, 448], ['desert', 310, 488], ['desert', 260, 450],
-      ['peaks', 190, 78], ['peaks', 230, 55], ['peaks', 175, 110], ['peaks', 200, 46],
-      ['frost', 322, 70], ['frost', 368, 58], ['frost', 330, 40], ['frost', 318, 96],
-      ['thorn', 50, 74], ['thorn', 88, 42],
-      ['salt', 316, 190], ['salt', 360, 206], ['salt', 352, 214], ['salt', 308, 180],
-      ['night', 340, 134]
+    const rad = (base, vary) => along => base + ((hash(Math.round(along * 40), 9) % 3) - 1) * vary;
+    const SPINE = [
+      [4, 108], [24, 96], [42, 112], [60, 94], [78, 110], [96, 92],
+      [114, 108], [132, 90], [150, 106], [168, 92], [186, 108], [204, 94], [236, 110]
     ];
-    pads.forEach(p => {
-      const b = byId[p[0]];
-      const ter = b ? b.ter : T.GRASS;
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          if (dx * dx + dy * dy > 5) continue;
-          const x = p[1] + dx, y = p[2] + dy;
+    stroke(map, SPINE, rad(2.3, 0.6), T.MOUNTAIN, 3, 1.4);
+    stroke(map, [[64, 114], [56, 128], [66, 140], [58, 150]], rad(1.6, 0.4), T.MOUNTAIN, 2, 1);
+    stroke(map, [[176, 118], [186, 130], [174, 142]], rad(1.5, 0.4), T.MOUNTAIN, 2, 1);
+    stroke(map, [[150, 48], [162, 60], [154, 74]], rad(1.4, 0.3), T.MOUNTAIN, 2, 0.8);
+    /* Peninsula neck: a ridge from the bay to the river, opened later by one slide. */
+    stroke(map, [[196, 112], [192, 132], [200, 154], [194, 176], [198, 198]], rad(2.2, 0.5), T.MOUNTAIN, 3, 1.1);
+    /* Marsh / desert spur, river to the south sea. */
+    stroke(map, [[128, 188], [122, 210], [132, 232], [124, 256], [130, 278]], rad(2.1, 0.5), T.MOUNTAIN, 3, 1.2);
+
+    const CHANNEL = [
+      [2, 196], [28, 188], [52, 202], [78, 190], [104, 204],
+      [130, 192], [156, 204], [182, 192], [208, 202], [236, 190], [276, 200]
+    ];
+    stroke(map, CHANNEL, along => (along < 0.12 || along > 0.88) ? 3.1 : 1.7, T.WATER, 0, 0.4);
+    stroke(map, [[118, 104], [114, 128], [108, 156], [102, 184], [96, 204]], along => 0.95, T.WATER, 0, 0.3);
+    fillPoly(map, [[156, 124], [168, 118], [176, 126], [170, 136], [158, 134], [150, 128]], T.WATER);
+    fillPoly(map, [[58, 126], [68, 122], [74, 130], [64, 136], [54, 132]], T.WATER);
+    fillPoly(map, [[88, 46], [98, 42], [104, 50], [94, 56], [84, 52]], T.WATER);
+
+    /* Close one-tile holes in the rivers before the fords are cut. */
+    {
+      const extra = [];
+      for (let y = 1; y < map.h - 1; y++) {
+        for (let x = 1; x < map.w - 1; x++) {
           const t = getTile(map, x, y);
-          if (t === T.WATER || t === T.MOUNTAIN || t === T.TREE || t === T.SHORE || t === T.FOREST) {
-            setTile(map, x, y, ter);
-            const i = idx(spec.w, x, y);
-            if (i >= 0 && i < map.region.length) map.region[i] = rindex[p[0]] || map.region[i];
-          }
+          if (t !== T.GRASS && t !== T.FOREST && t !== T.HILL && t !== T.SHORE && t !== T.FLOWER) continue;
+          const left = getTile(map, x - 1, y) === T.WATER;
+          const right = getTile(map, x + 1, y) === T.WATER;
+          const up = getTile(map, x, y - 1) === T.WATER;
+          const down = getTile(map, x, y + 1) === T.WATER;
+          if ((left && right) || (up && down)) extra.push([x, y]);
         }
       }
-    });
+      for (let i = 0; i < extra.length; i++) setTile(map, extra[i][0], extra[i][1], T.WATER);
+    }
 
-    const base = map.tiles.slice();
-    map.roadLengths = {};
-    for (const road of spec.roads) {
-      let carved = [];
-      for (const seg of road.segs) {
-        const pts = switchback(seg);
-        const part = carvePolyline(map, pts);
-        if (seg.gate) {
-          const at = Math.max(0, Math.min(part.length - 1, Math.floor(seg.gate.at * part.length)));
-          let placed = false;
-          for (let rad = 0; rad < part.length && !placed; rad++) {
-            for (const sign of [0, 1, -1]) {
-              const k = at + sign * rad;
-              if (k < 0 || k >= part.length) continue;
-              const [gx, gy] = part[k];
-              const bi = idx(spec.w, gx, gy);
-              if (base[bi] !== T.MOUNTAIN) continue;
-              if (!blocksAsChoke(map, gx, gy, emptyState())) continue;
-              setTile(map, gx, gy, seg.gate.terrain);
-              placed = true;
-              break;
+    stroke(map, [[66, 20], [62, 48], [70, 76], [64, 104], [68, 124]], rad(1.5, 0.35), T.THORN, 3, 1.3);
+    stroke(map, [[158, 18], [162, 46], [154, 74], [160, 102], [156, 122]], rad(1.6, 0.35), T.WHITEOUT, 3, 1.2);
+    plugGaps(map, T.MOUNTAIN, 1, 70, map.w - 2, 130);
+    plugGaps(map, T.THORN, 40, 20, 90, 130);
+    plugGaps(map, T.WHITEOUT, 140, 16, 180, 130);
+    plugGaps(map, T.MOUNTAIN, 170, 100, 220, 210);
+    boreVertical(map, 114, 132, 72, T.CLIFF);
+    boreHorizontal(map, 156, 170, 230, T.SLIDE);
+    fordBox(map, 52, 202, T.DUSK, 3);
+    fordBox(map, 156, 204, T.BRIDGE, 3);
+    fordBox(map, 114, 128, T.SHALLOW, 2);
+    fordBox(map, 108, 156, T.SHALLOW, 2);
+    fordBox(map, 102, 184, T.SHALLOW, 2);
+    stroke(map, [[118, 236], [146, 230], [176, 240], [206, 230], [236, 238], [270, 232]], rad(1.8, 0.4), T.STORM, 3, 1);
+
+    /* Basins follow the walls, so each region keeps the terrain next door. */
+    paintBasin(map, 48, 80, T.FOREST, 2);
+    paintBasin(map, 180, 70, T.SNOW, 2);
+    paintBasin(map, 70, 230, T.SWAMP, 2);
+    paintBasin(map, 170, 230, T.SAND, 1);
+    paintBasin(map, 200, 250, T.SAND, 1);
+    for (let y = 1; y < map.h - 1; y++) {
+      for (let x = 1; x < map.w - 1; x++) {
+        if (getTile(map, x, y) !== T.GRASS) continue;
+        const n = fbm(x * 2.4, y * 2.4);
+        let high = false;
+        for (let dy = -5; dy <= 5 && !high; dy++) {
+          for (let dx = -5; dx <= 5; dx++) {
+            const nt = getTile(map, x + dx, y + dy);
+            if (nt === T.MOUNTAIN || nt === T.HILL) high = true;
+          }
+        }
+        if (high && n > 0.38) setTile(map, x, y, T.FOREST);
+        else if (n > 0.84 && y > 108 && y < 210) setTile(map, x, y, T.FOREST);
+        else if ((hash(x, y) % 29) === 0 && y > 110 && y < 200) setTile(map, x, y, T.FLOWER);
+      }
+    }
+    {
+      const skirts = [];
+      for (let y = 1; y < map.h - 1; y++) {
+        for (let x = 1; x < map.w - 1; x++) {
+          const t = getTile(map, x, y);
+          if (t !== T.GRASS && t !== T.FOREST && t !== T.SAND && t !== T.SNOW && t !== T.SWAMP) continue;
+          let m = false;
+          for (let dy = -2; dy <= 2 && !m; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              if (getTile(map, x + dx, y + dy) === T.MOUNTAIN) m = true;
             }
-            if (placed) break;
           }
-          if (!placed) LH.buildErrors.push('gate failed on ' + road.id);
+          if (m && (hash(x, y) % 3) !== 0) skirts.push([x, y]);
         }
-        carved = carved.concat(part);
       }
-      map.roadLengths[road.id] = carved.length;
+      for (let i = 0; i < skirts.length; i++) setTile(map, skirts[i][0], skirts[i][1], T.HILL);
     }
-
-    /* Wavy curtains, not rectangles. Storm splits the desert; whiteout splits the frost. */
-    let prevStorm = null;
-    for (let x = 220; x <= 399; x++) {
-      const y = 470 + Math.round(Math.sin(x * 0.16) * 4);
-      const y0 = prevStorm == null ? y : Math.min(prevStorm, y);
-      const y1 = prevStorm == null ? y + 1 : Math.max(prevStorm, y) + 1;
-      for (let yy = y0; yy <= y1; yy++) setTile(map, x, yy, T.STORM);
-      prevStorm = y;
+    for (let i = 0; i < nightCells.length; i += 2) {
+      const x = nightCells[i], y = nightCells[i + 1];
+      const h = hash(x, y);
+      if (getTile(map, x, y) === T.WATER) continue;
+      if (h % 6 === 0) setTile(map, x, y, T.MOUNTAIN);
+      else if (h % 4 === 0) setTile(map, x, y, T.CRACK);
+      else setTile(map, x, y, T.GRASS);
     }
-    let prevWhite = null;
-    for (let y = 4; y <= 145; y++) {
-      const x = 350 + Math.round(Math.sin(y * 0.17) * 3);
-      const x0 = prevWhite == null ? x : Math.min(prevWhite, x);
-      const x1 = prevWhite == null ? x + 1 : Math.max(prevWhite, x) + 1;
-      for (let xx = x0; xx <= x1; xx++) setTile(map, xx, y, T.WHITEOUT);
-      prevWhite = x;
-    }
-
-    for (let y = 1; y < spec.h - 1; y++) {
-      for (let x = 1; x < spec.w - 1; x++) {
+    for (let y = 140; y <= 176; y++) {
+      for (let x = 2; x <= 32; x++) {
         const t = getTile(map, x, y);
-        if (t !== T.GRASS && t !== T.FLOWER && t !== T.CRACK) continue;
-        let wet = false;
-        for (let dy = -1; dy <= 1 && !wet; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            if (getTile(map, x + dx, y + dy) === T.WATER) wet = true;
-          }
+        if (t !== T.GRASS && t !== T.HILL) continue;
+        const h = hash(x, y);
+        if (h % 3 === 0) setTile(map, x, y, T.FOREST);
+        else if (h % 7 === 0) setTile(map, x, y, T.HILL);
+        else if (h % 11 === 0) setTile(map, x, y, T.SAND);
+      }
+    }
+    for (let y = 236; y <= 266; y++) {
+      for (let x = 240; x <= 272; x++) {
+        const t = getTile(map, x, y);
+        if (t !== T.GRASS && t !== T.SAND && t !== T.HILL) continue;
+        const h = hash(x, y);
+        if (h % 4 === 0) setTile(map, x, y, T.MOUNTAIN);
+        else if (h % 3 === 0) setTile(map, x, y, T.SAND);
+        else setTile(map, x, y, T.GRASS);
+      }
+    }
+    for (let y = 1; y < map.h - 1; y++) {
+      for (let x = 1; x < map.w - 1; x++) {
+        const t = getTile(map, x, y);
+        if (t !== T.GRASS && t !== T.FOREST && t !== T.SAND) continue;
+        let sea = false;
+        const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+        for (let k = 0; k < 8; k += 2) {
+          const nx = x + dirs[k], ny = y + dirs[k + 1];
+          if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
+          if (ocean[idx(map.w, nx, ny)]) sea = true;
         }
-        if (wet) setTile(map, x, y, T.SHORE);
+        if (sea) setTile(map, x, y, T.SHORE);
       }
     }
 
-    for (let y = 0; y < spec.h; y++) {
-      for (let x = 0; x < spec.w; x++) {
-        const i = idx(spec.w, x, y);
-        if (map.region[i]) continue;
-        if (map.tiles[i] === T.WATER || map.tiles[i] === T.MOUNTAIN) continue;
-        let best = 0, bestD = 1e9;
-        for (let b = 0; b < BLOBS.length; b++) {
-          const d = ellip(BLOBS[b], x, y);
-          if (d < bestD) { bestD = d; best = rindex[BLOBS[b].id]; }
+    const P = LH.PLACES;
+    ['castle', 'sanctum', 'millhaven', 'reedmarket', 'fairhollow', 'stonehearth', 'saltwharf', 'ashmarket', 'whitehearth', 'thornrest', 'vigil'].forEach(id => {
+      const d = P[id];
+      prepRect(map, d[0] - 5, d[1] - 6, d[0] + 7, d[1] + 2, id);
+    });
+    ['dewspring', 'mirefen', 'chapel', 'crypt', 'ridge', 'wreck', 'pyramid', 'icehollow', 'ruin', 'nightspire'].forEach(id => {
+      const d = P[id];
+      prepRect(map, d[0] - 2, d[1] - 2, d[0] + 2, d[1] + 2, id);
+    });
+    ['chart', 'locket', 'pelt', 'valeCache', 'meadowCache', 'saltCache', 'ashCache', 'fountVale', 'fountMarsh', 'fountPeaks', 'fountFrost', 'lily1', 'lily2', 'lily3'].forEach(id => {
+      const d = P[id];
+      const t = getTile(map, d[0], d[1]);
+      if (!LH.passable(t, { flags: { hooks: true, cloak: true, lens: true, bridgeFixed: true, nightPass: true, lampDew: 'set', lampStone: 'set' }, items: { shears: 1 } })) {
+        prepRect(map, d[0], d[1], d[0], d[1], id);
+      }
+    });
+
+    trail(map, [P.castle, [P.castle[0] - 4, P.castle[1] + 12]]);
+    trail(map, [P.millhaven, [P.millhaven[0] + 10, P.millhaven[1] + 4]]);
+    trail(map, [P.sanctum, [P.sanctum[0] + 8, P.sanctum[1] + 10]]);
+    trail(map, [P.fairhollow, [P.fairhollow[0] - 8, P.fairhollow[1] + 6]]);
+    trail(map, [P.saltwharf, [P.saltwharf[0] + 6, P.saltwharf[1] + 8]]);
+    trail(map, [P.stonehearth, [P.stonehearth[0] + 8, P.stonehearth[1] + 8]]);
+
+    const seeds = [
+      ['night', 248, 146],
+      ['coast', 210, 165],
+      ['thorn', 48, 80],
+      ['frost', 180, 70],
+      ['marsh', 70, 230],
+      ['desert', 176, 220],
+      ['desert', 190, 244],
+      ['peaks', 110, 72],
+      ['vale', 70, 160],
+      ['meadow', 150, 160]
+    ];
+    for (let i = 0; i < seeds.length; i++) floodRegion(map, seeds[i][1], seeds[i][2], seeds[i][0]);
+    connectShoal(map);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let y = 1; y < map.h - 1; y++) {
+        for (let x = 1; x < map.w - 1; x++) {
+          const i = idx(map.w, x, y);
+          if (map.region[i]) continue;
+          const t = map.tiles[i];
+          if (t === T.WATER || t === T.MOUNTAIN) continue;
+          const dirs = [1, 0, -1, 0, 0, 1, 0, -1];
+          for (let k = 0; k < 8; k += 2) {
+            const r = map.region[idx(map.w, x + dirs[k], y + dirs[k + 1])];
+            if (r) { map.region[i] = r; break; }
+          }
         }
-        map.region[i] = best;
       }
     }
 
@@ -492,7 +956,7 @@
     for (const d of ring) {
       const tx = x + d[0], ty = y + d[1];
       const t = getTile(map, tx, ty);
-      if (t === T.GRASS || t === T.FLOWER || t === T.FOREST || t === T.SAND || t === T.SNOW || t === T.SWAMP || t === T.CRACK || t === T.ROAD) {
+      if (t === T.GRASS || t === T.FLOWER || t === T.FOREST || t === T.SAND || t === T.SNOW || t === T.SWAMP || t === T.CRACK || t === T.ROAD || t === T.HILL || t === T.SHORE || t === T.SHALLOW) {
         setTile(map, tx, ty, T.MOUNTAIN);
       }
     }
@@ -850,56 +1314,56 @@
   }
 
   const TOWN_DEFS = [
-    { id: 'millhaven', name: 'MILLHAVEN', door: [46, 358], npcs: [
+    { id: 'millhaven', name: 'MILLHAVEN', door: LH.PLACES.millhaven, npcs: [
       { slot: 'shop', ref: 'mira', name: 'MIRA' },
       { slot: 'inn', ref: 'hob', name: 'HOB' },
       { slot: 'plaza', ref: 'child', name: 'PIP', sprite: 'child' },
       { slot: 'house', ref: 'elderMill', name: 'NESS' }
     ], chests: [{ id: 'mill-leaf', x: 30, y: 20, item: 'mendleaf', qty: 2 }] },
-    { id: 'reedmarket', name: 'REEDMARKET', door: [55, 455], npcs: [
+    { id: 'reedmarket', name: 'REEDMARKET', door: LH.PLACES.reedmarket, npcs: [
       { slot: 'shop', ref: 'reedShop', name: 'VENDOR' },
       { slot: 'inn', ref: 'reedInn', name: 'HOST' },
       { slot: 'plaza', ref: 'healer', name: 'HEALER SENNA', sprite: 'priest' },
       { slot: 'house', ref: 'carpenter', name: 'CARPENTER DODD' },
       { slot: 'plaza', ref: 'fisher', name: 'FISHER', x: 28, y: 22, sprite: 'merchant' }
     ] },
-    { id: 'fairhollow', name: 'FAIRHOLLOW', door: [286, 348], npcs: [
+    { id: 'fairhollow', name: 'FAIRHOLLOW', door: LH.PLACES.fairhollow, npcs: [
       { slot: 'shop', ref: 'fairShop', name: 'MERCHANT' },
       { slot: 'inn', ref: 'fairInn', name: 'HOST' },
       { slot: 'house', ref: 'priest', name: 'PRIEST ELUN', sprite: 'priest' },
       { slot: 'plaza', ref: 'bard', name: 'BARD LUTE', x: 24, y: 20, sprite: 'merchant' },
       { slot: 'plaza', ref: 'fairGuard', name: 'GUARD', x: 28, y: 16, sprite: 'guard' }
     ] },
-    { id: 'stonehearth', name: 'STONEHEARTH', door: [190, 78], npcs: [
+    { id: 'stonehearth', name: 'STONEHEARTH', door: LH.PLACES.stonehearth, npcs: [
       { slot: 'shop', ref: 'stoneShop', name: 'SMITH' },
       { slot: 'inn', ref: 'stoneInn', name: 'HOST' },
       { slot: 'house', ref: 'miner', name: 'MINER BRAM', sprite: 'miner' }
     ] },
-    { id: 'saltwharf', name: 'SALTWHARF', door: [316, 190], npcs: [
+    { id: 'saltwharf', name: 'SALTWHARF', door: LH.PLACES.saltwharf, npcs: [
       { slot: 'shop', ref: 'saltShop', name: 'CHANDLER' },
       { slot: 'inn', ref: 'saltInn', name: 'HOST' },
       { slot: 'house', ref: 'captain', name: 'CAPTAIN RYE', sprite: 'captain' },
       { slot: 'plaza', ref: 'dockhand', name: 'DOCKHAND', x: 30, y: 16, sprite: 'merchant' },
       { slot: 'plaza', ref: 'sailor', name: 'SAILOR', x: 10, y: 22, sprite: 'merchant' }
     ] },
-    { id: 'ashmarket', name: 'ASHMARKET', door: [276, 448], npcs: [
+    { id: 'ashmarket', name: 'ASHMARKET', door: LH.PLACES.ashmarket, npcs: [
       { slot: 'shop', ref: 'ashShop', name: 'GLASSWRIGHT' },
       { slot: 'inn', ref: 'ashInn', name: 'HOST' },
       { slot: 'house', ref: 'ashElder', name: 'ELDER SABLE' },
       { slot: 'plaza', ref: 'glazier', name: 'GLAZIER', x: 28, y: 20 }
     ] },
-    { id: 'whitehearth', name: 'WHITEHEARTH', door: [322, 70], npcs: [
+    { id: 'whitehearth', name: 'WHITEHEARTH', door: LH.PLACES.whitehearth, npcs: [
       { slot: 'shop', ref: 'whiteShop', name: 'SMITH' },
       { slot: 'inn', ref: 'whiteInn', name: 'HOST' },
       { slot: 'house', ref: 'tailor', name: 'TAILOR NIA', sprite: 'tailor' },
       { slot: 'plaza', ref: 'hunter', name: 'HUNTER', x: 26, y: 20 }
     ] },
-    { id: 'thornrest', name: 'THORNREST', door: [50, 74], npcs: [
+    { id: 'thornrest', name: 'THORNREST', door: LH.PLACES.thornrest, npcs: [
       { slot: 'shop', ref: 'thornShop', name: 'WARDEN' },
       { slot: 'inn', ref: 'thornInn', name: 'HOST' },
       { slot: 'house', ref: 'hermit', name: 'HERMIT', sprite: 'hermit' }
     ] },
-    { id: 'vigil', name: 'VIGIL', door: [360, 206], npcs: [
+    { id: 'vigil', name: 'VIGIL', door: LH.PLACES.vigil, npcs: [
       { slot: 'shop', ref: 'vigilShop', name: 'QUARTERMASTER' },
       { slot: 'inn', ref: 'vigilInn', name: 'HOST' },
       { slot: 'house', ref: 'watcher', name: 'WATCHER', sprite: 'guard' },
@@ -909,14 +1373,14 @@
 
   function placeTowns(maps) {
     const world = maps.world;
-    const castleDoor = [58, 328];
+    const castleDoor = LH.PLACES.castle;
     maps.firstkeep = buildCastle(castleDoor);
     stampHouse(world, castleDoor[0], castleDoor[1]);
     world.warps.push({
       x: castleDoor[0], y: castleDoor[1], to: 'firstkeep',
       tx: maps.firstkeep.enter.x, ty: maps.firstkeep.enter.y
     });
-    const sancDoor = [318, 322];
+    const sancDoor = LH.PLACES.sanctum;
     maps.sanctum = buildSanctum(sancDoor);
     stampHouse(world, sancDoor[0], sancDoor[1]);
     world.warps.push({
@@ -933,8 +1397,8 @@
       });
     });
     world.signs.push(
-      { x: 64, y: 330, text: 'FIRSTKEEP' },
-      { x: 52, y: 360, text: 'MILLHAVEN' }
+      { x: castleDoor[0] + 6, y: castleDoor[1] + 1, text: 'FIRSTKEEP' },
+      { x: LH.PLACES.millhaven[0] + 6, y: LH.PLACES.millhaven[1] + 1, text: 'MILLHAVEN' }
     );
     world.landmarks.push(
       { id: 'firstkeep', name: 'FIRSTKEEP', kind: 'town', x: castleDoor[0], y: castleDoor[1] },
@@ -943,24 +1407,25 @@
     TOWN_DEFS.forEach(def => {
       world.landmarks.push({ id: def.id, name: def.name, kind: 'town', x: def.door[0], y: def.door[1] });
     });
-    world.landmarks.push({ id: 'tidevault', name: 'TIDEVAULT', kind: 'dungeon', x: 330, y: 205 });
+    const P = LH.PLACES;
+    world.landmarks.push({ id: 'tidevault', name: 'TIDEVAULT', kind: 'dungeon', x: P.tidevault[0], y: P.tidevault[1] });
     world.chests.push(
-      { id: 'locket', x: 108, y: 362, item: 'locket', qty: 1 },
-      { id: 'chart', x: 274, y: 318, item: 'chart', qty: 1, note: "AN OLD CARTOGRAPHER'S CHART. THE LANDS ARE DRAWN." },
-      { id: 'peltcache', x: 318, y: 96, item: 'pelt', qty: 3 },
-      { id: 'vale-cache', x: 36, y: 370, gold: 45 },
-      { id: 'meadow-cache', x: 262, y: 366, item: 'manadrop', qty: 2 },
-      { id: 'salt-cache', x: 308, y: 180, gold: 180 },
-      { id: 'ash-cache', x: 260, y: 450, gold: 240 }
+      { id: 'locket', x: P.locket[0], y: P.locket[1], item: 'locket', qty: 1 },
+      { id: 'chart', x: P.chart[0], y: P.chart[1], item: 'chart', qty: 1, note: "AN OLD CARTOGRAPHER'S CHART. THE LANDS ARE DRAWN." },
+      { id: 'peltcache', x: P.pelt[0], y: P.pelt[1], item: 'pelt', qty: 3 },
+      { id: 'vale-cache', x: P.valeCache[0], y: P.valeCache[1], gold: 45 },
+      { id: 'meadow-cache', x: P.meadowCache[0], y: P.meadowCache[1], item: 'manadrop', qty: 2 },
+      { id: 'salt-cache', x: P.saltCache[0], y: P.saltCache[1], gold: 180 },
+      { id: 'ash-cache', x: P.ashCache[0], y: P.ashCache[1], gold: 240 }
     );
     world.pickups.push(
-      { kind: 'fountain', id: 'fount-vale', x: 40, y: 312 },
-      { kind: 'fountain', id: 'fount-marsh', x: 36, y: 478 },
-      { kind: 'fountain', id: 'fount-peaks', x: 200, y: 46 },
-      { kind: 'fountain', id: 'fount-frost', x: 330, y: 40 },
-      { kind: 'lily', id: 'lily1', x: 36, y: 492 },
-      { kind: 'lily', id: 'lily2', x: 96, y: 490 },
-      { kind: 'lily', id: 'lily3', x: 78, y: 448 }
+      { kind: 'fountain', id: 'fount-vale', x: P.fountVale[0], y: P.fountVale[1] },
+      { kind: 'fountain', id: 'fount-marsh', x: P.fountMarsh[0], y: P.fountMarsh[1] },
+      { kind: 'fountain', id: 'fount-peaks', x: P.fountPeaks[0], y: P.fountPeaks[1] },
+      { kind: 'fountain', id: 'fount-frost', x: P.fountFrost[0], y: P.fountFrost[1] },
+      { kind: 'lily', id: 'lily1', x: P.lily1[0], y: P.lily1[1] },
+      { kind: 'lily', id: 'lily2', x: P.lily2[0], y: P.lily2[1] },
+      { kind: 'lily', id: 'lily3', x: P.lily3[0], y: P.lily3[1] }
     );
   }
 
@@ -1006,8 +1471,8 @@
     });
     /* Every town door approach (south tile) should be walkable with all gates open. */
     TOWN_DEFS.concat([
-      { id: 'firstkeep', door: [58, 328] },
-      { id: 'sanctum', door: [318, 322] }
+      { id: 'firstkeep', door: LH.PLACES.castle },
+      { id: 'sanctum', door: LH.PLACES.sanctum }
     ]).forEach(def => {
       const x = def.door[0], y = def.door[1] + 1;
       if (!walkable(world, x, y, open)) err.push('town approach blocked ' + def.id);
@@ -1025,27 +1490,28 @@
       if (!LH.passable(getTile(world, p.x, p.y), open)) err.push('pickup buried ' + p.id);
     });
     /* Quest order. Each leg is the approach tile south of a door or a mouth. */
-    const castleOut = [58, 329];
-    const mill = [46, 359];
-    const dew = [96, 349];
-    const sanc = [318, 323];
-    const reed = [55, 456];
-    const mire = [118, 471];
-    const fair = [286, 349];
-    const chapel = [300, 361];
-    const stone = [190, 79];
-    const crypt = [230, 56];
-    const salt = [316, 191];
-    const wreck = [352, 215];
-    const vigil = [360, 207];
-    const ash = [276, 449];
-    const pyramid = [310, 489];
-    const white = [322, 71];
-    const ice = [368, 59];
-    const thorn = [50, 75];
-    const ruin = [88, 43];
-    const night = [340, 135];
-    const chart = [274, 318];
+    const ap = id => [LH.PLACES[id][0], LH.PLACES[id][1] + 1];
+    const castleOut = ap('castle');
+    const mill = ap('millhaven');
+    const dew = ap('dewspring');
+    const sanc = ap('sanctum');
+    const reed = ap('reedmarket');
+    const mire = ap('mirefen');
+    const fair = ap('fairhollow');
+    const chapel = ap('chapel');
+    const stone = ap('stonehearth');
+    const crypt = ap('crypt');
+    const salt = ap('saltwharf');
+    const wreck = ap('wreck');
+    const vigil = ap('vigil');
+    const ash = ap('ashmarket');
+    const pyramid = ap('pyramid');
+    const white = ap('whitehearth');
+    const ice = ap('icehollow');
+    const thorn = ap('thornrest');
+    const ruin = ap('ruin');
+    const night = ap('nightspire');
+    const chart = LH.PLACES.chart.slice();
     function withFlags(flags, items) {
       const st = emptyState();
       Object.keys(flags).forEach(k => { st.flags[k] = flags[k]; });

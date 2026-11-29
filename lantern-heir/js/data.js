@@ -2,7 +2,7 @@
 (function (root) {
   const LH = root.LH = root.LH || {};
 
-  LH.VERSION = '1.2.0';
+  LH.VERSION = '1.3.0';
   LH.TITLE = 'LANTERN HEIR';
 
   LH.BALANCE = {
@@ -11,23 +11,28 @@
     msgHold: 0.85,
     animMs: 320,
     fadeMs: 280,
-    encMinSteps: 4,
+    encMinSteps: 3,
     fastXp: 3,
     fastGold: 2.5,
     levelCap: 40,
     poisonEvery: 4,
-    roadEnc: 0.007,
+    roadEnc: 0.01,
     /* Thorough-path encounter rates used by maps (estimator reads these). */
-    dungeonEnc: 0.04,
+    dungeonEnc: 0.052,
+    /* Trash rewards, so the longer route still finishes in the mid-30s. Bosses stay as written. */
+    xpScale: 0.78,
+    goldScale: 0.75,
     wildEnc: {
-      grass: 0.042,
-      forest: 0.05,
-      swamp: 0.048,
-      sand: 0.04,
-      snow: 0.044,
-      flower: 0.03,
+      grass: 0.05,
+      forest: 0.058,
+      swamp: 0.055,
+      sand: 0.048,
+      snow: 0.052,
+      flower: 0.036,
       crack: 0.06,
-      road: 0.007
+      road: 0.01,
+      hill: 0.046,
+      shallow: 0.016
     }
   };
 
@@ -61,7 +66,9 @@
     CRACK: 26,
     FLOWER: 27,
     LAVA: 28,
-    SHORE: 29
+    SHORE: 29,
+    HILL: 30,
+    SHALLOW: 31
   };
 
   /* gate(state) => true if the tile can be walked. */
@@ -98,6 +105,8 @@
   terr(T.FLOWER, { enc: W.flower });
   terr(T.LAVA, { solid: true });
   terr(T.SHORE, { enc: 0.02 });
+  terr(T.HILL, { enc: W.hill });
+  terr(T.SHALLOW, { enc: W.shallow });
 
   LH.passable = function (terrain, state) {
     const t = LH.TERRAIN[terrain];
@@ -107,8 +116,8 @@
   };
 
   LH.xpToNext = function (level) {
-    /* 1.15 keeps a full clear, including side dungeons, near level 40. */
-    return Math.round((12 * Math.pow(level, 1.72) + 4 * level) * 1.15);
+    /* 1.55 asks for more fights than 1.15 did, so the longer continent still ends near level 40. */
+    return Math.round((12 * Math.pow(level, 1.72) + 4 * level) * 1.55);
   };
 
   LH.growth = function (level) {
@@ -363,7 +372,13 @@
   ];
 
   LH.MONSTERS = {};
-  MON.forEach(m => { LH.MONSTERS[m.id] = m; });
+  MON.forEach(m => {
+    if (!m.boss) {
+      m.xp = Math.max(1, Math.round(m.xp * LH.BALANCE.xpScale));
+      m.gold = Math.max(1, Math.round(m.gold * LH.BALANCE.goldScale));
+    }
+    LH.MONSTERS[m.id] = m;
+  });
 
   LH.ENCOUNTERS = {
     vale: ['puddlekin', 'puddlekin', 'dustnib', 'fieldvole', 'thornpup', 'sproutling'],
@@ -722,20 +737,20 @@
 
   /* Dungeon specs. Floors are serpentine chambers so the walk is long on purpose. */
   LH.DUNGEONS = [
-    { id: 'dewspring', name: 'DEWSPRING CAVE', floors: 3, cols: 5, rows: 4, tileset: 'cave', enc: 'vale', encRate: 0.032, darkFrom: 99, boss: 'dewcap', mouth: { x: 96, y: 348 } },
-    { id: 'mirefen', name: 'MIREFEN', floors: 4, cols: 6, rows: 4, tileset: 'swamp', enc: 'marsh', encRate: 0.036, darkFrom: 99, boss: 'mirewarden', mouth: { x: 118, y: 470 } },
-    { id: 'chapel', name: 'SUNKEN CHAPEL', floors: 3, cols: 5, rows: 4, tileset: 'dungeon', enc: 'chapel', encRate: 0.036, darkFrom: 99, boss: 'drownedcantor', mouth: { x: 300, y: 360 }, lockedMouth: 'chapel',
+    { id: 'dewspring', name: 'DEWSPRING CAVE', floors: 4, cols: 5, rows: 4, tileset: 'cave', enc: 'vale', encRate: 0.056, darkFrom: 99, boss: 'dewcap', mouth: { x: 80, y: 176 } },
+    { id: 'mirefen', name: 'MIREFEN', floors: 5, cols: 6, rows: 4, tileset: 'swamp', enc: 'marsh', encRate: 0.058, darkFrom: 99, boss: 'mirewarden', mouth: { x: 92, y: 242 } },
+    { id: 'chapel', name: 'SUNKEN CHAPEL', floors: 4, cols: 5, rows: 4, tileset: 'dungeon', enc: 'chapel', encRate: 0.056, darkFrom: 99, boss: 'drownedcantor', mouth: { x: 156, y: 186 }, lockedMouth: 'chapel',
       chests: [{ floor: 2, along: 0.55, id: 'songcrystal', item: 'songcrystal', qty: 1 }] },
-    { id: 'crypt', name: 'LANTERN CRYPT', floors: 4, cols: 6, rows: 5, tileset: 'dungeon', enc: 'peaks', encRate: 0.038, darkFrom: 3, boss: 'gravemarch', mouth: { x: 230, y: 55 },
+    { id: 'crypt', name: 'LANTERN CRYPT', floors: 5, cols: 6, rows: 5, tileset: 'dungeon', enc: 'peaks', encRate: 0.058, darkFrom: 3, boss: 'gravemarch', mouth: { x: 136, y: 60 },
       npcs: [{ floor: 2, along: 0.45, ref: 'joss', name: 'JOSS' }] },
-    { id: 'ridge', name: 'RIDGE NEST', floors: 3, cols: 5, rows: 4, tileset: 'cave', enc: 'ridge', encRate: 0.038, darkFrom: 99, boss: 'ridgewyrm', mouth: { x: 175, y: 110 } },
-    { id: 'wreck', name: 'GULL WRECK', floors: 3, cols: 6, rows: 4, tileset: 'cave', enc: 'coast', encRate: 0.038, darkFrom: 99, boss: 'gullking', mouth: { x: 352, y: 214 } },
-    { id: 'tidevault', name: 'TIDEVAULT', floors: 4, cols: 6, rows: 5, tileset: 'cave', enc: 'coast', encRate: 0.04, darkFrom: 3, boss: 'brinesovereign', mouth: null, ferry: true },
-    { id: 'pyramid', name: 'GLASS PYRAMID', floors: 5, cols: 7, rows: 5, tileset: 'sand', enc: 'desert', encRate: 0.04, darkFrom: 4, boss: 'ashseraph', mouth: { x: 310, y: 488 } },
-    { id: 'icehollow', name: 'ICEHOLLOW', floors: 5, cols: 7, rows: 5, tileset: 'ice', enc: 'frost', encRate: 0.04, darkFrom: 3, boss: 'palewarden', mouth: { x: 368, y: 58 } },
-    { id: 'ruin', name: 'FIRST FLAME', floors: 5, cols: 7, rows: 5, tileset: 'dungeon', enc: 'thorn', encRate: 0.04, darkFrom: 3, boss: 'cindersaint', mouth: { x: 88, y: 42 },
+    { id: 'ridge', name: 'RIDGE NEST', floors: 4, cols: 5, rows: 4, tileset: 'cave', enc: 'ridge', encRate: 0.056, darkFrom: 99, boss: 'ridgewyrm', mouth: { x: 78, y: 72 } },
+    { id: 'wreck', name: 'GULL WRECK', floors: 4, cols: 6, rows: 4, tileset: 'cave', enc: 'coast', encRate: 0.056, darkFrom: 99, boss: 'gullking', mouth: { x: 216, y: 182 } },
+    { id: 'tidevault', name: 'TIDEVAULT', floors: 6, cols: 6, rows: 5, tileset: 'cave', enc: 'coast', encRate: 0.062, darkFrom: 3, boss: 'brinesovereign', mouth: null, ferry: true },
+    { id: 'pyramid', name: 'GLASS PYRAMID', floors: 7, cols: 7, rows: 5, tileset: 'sand', enc: 'desert', encRate: 0.062, darkFrom: 4, boss: 'ashseraph', mouth: { x: 198, y: 244 } },
+    { id: 'icehollow', name: 'ICEHOLLOW', floors: 7, cols: 7, rows: 5, tileset: 'ice', enc: 'frost', encRate: 0.062, darkFrom: 3, boss: 'palewarden', mouth: { x: 172, y: 66 } },
+    { id: 'ruin', name: 'FIRST FLAME', floors: 6, cols: 7, rows: 5, tileset: 'dungeon', enc: 'thorn', encRate: 0.058, darkFrom: 3, boss: 'cindersaint', mouth: { x: 42, y: 60 },
       chests: [{ floor: 5, along: 0.3, id: 'dawnplate', item: 'dawnplate', qty: 1 }] },
-    { id: 'nightspire', name: 'NIGHTSPIRE', floors: 6, cols: 7, rows: 6, tileset: 'night', enc: 'night', encRate: 0.042, darkFrom: 2, boss: 'sovereign', mouth: { x: 340, y: 134 },
+    { id: 'nightspire', name: 'NIGHTSPIRE', floors: 8, cols: 7, rows: 6, tileset: 'night', enc: 'night', encRate: 0.065, darkFrom: 2, boss: 'sovereign', mouth: { x: 248, y: 142 },
       chests: [{ floor: 3, along: 0.7, id: 'spire-balm', item: 'fullbalm', qty: 2 }] }
   ];
 
@@ -754,77 +769,10 @@
     nightspire: [{ item: 'fullbalm', qty: 2 }, { gold: 800 }, { item: 'manavial', qty: 2 }, { item: 'veilpowder', qty: 3 }]
   };
 
-  /*
-   * World geometry. Clearings are pockets. Roads are switchbacks through
-   * the mountain so the shortest path is the long path.
-   * Coordinates are tuned so pockets do not touch.
-   */
-  LH.WORLD = {
-    w: 400,
-    h: 520,
-    clearings: [
-      { id: 'vale', x: 28, y: 300, w: 96, h: 84, terrain: T.GRASS },
-      { id: 'meadow', x: 250, y: 300, w: 96, h: 84, terrain: T.GRASS },
-      { id: 'salt', x: 300, y: 168, w: 84, h: 78, terrain: T.GRASS },
-      { id: 'marsh', x: 24, y: 430, w: 120, h: 74, terrain: T.SWAMP },
-      { id: 'desert', x: 248, y: 428, w: 130, h: 78, terrain: T.SAND },
-      { id: 'peaks', x: 158, y: 28, w: 96, h: 96, terrain: T.GRASS },
-      { id: 'frost', x: 304, y: 24, w: 80, h: 92, terrain: T.SNOW },
-      { id: 'thorn', x: 24, y: 24, w: 84, h: 96, terrain: T.FOREST },
-      { id: 'night', x: 312, y: 128, w: 60, h: 28, terrain: T.CRACK }
-    ],
-    /* Each road is a chain of switchback segments. Gates sit on that path. */
-    roads: [
-      { id: 'vale-meadow', segs: [
-        { axis: 'h', y: 342, x1: 110, x2: 260, step: 10, amp: 28 }
-      ] },
-      { id: 'vale-marsh', segs: [
-        { axis: 'v', x: 70, y1: 384, y2: 430, step: 6, amp: 30, gate: { at: 0.22, terrain: T.DUSK, len: 1 } }
-      ] },
-      { id: 'meadow-peaks', segs: [
-        { axis: 'v', x: 270, y1: 328, y2: 214, step: 8, amp: 14, gate: { at: 0.28, terrain: T.CLIFF, len: 1 } },
-        { axis: 'h', y: 214, x1: 270, x2: 206, step: 8, amp: 16 },
-        { axis: 'v', x: 206, y1: 214, y2: 124, step: 8, amp: 16 }
-      ] },
-      { id: 'peaks-frost', segs: [
-        { axis: 'h', y: 70, x1: 254, x2: 304, step: 8, amp: 20 }
-      ] },
-      { id: 'peaks-thorn', segs: [
-        { axis: 'h', y: 80, x1: 96, x2: 170, step: 6, amp: 22, gate: { at: 0.4, terrain: T.THORN, len: 1 } }
-      ] },
-      { id: 'meadow-salt', segs: [
-        { axis: 'v', x: 328, y1: 230, y2: 330, step: 8, amp: 16, gate: { at: 0.45, terrain: T.SLIDE, len: 1 } }
-      ] },
-      { id: 'marsh-desert', segs: [
-        { axis: 'h', y: 448, x1: 130, x2: 280, step: 8, amp: 16, gate: { at: 0.45, terrain: T.BRIDGE, len: 1 } }
-      ] },
-      { id: 'salt-night', segs: [
-        { axis: 'v', x: 340, y1: 136, y2: 162, step: 8, amp: 0, gate: { at: 0.55, terrain: T.NIGHT, len: 1 } }
-      ] }
-    ],
-    /* Fixed barriers inside pockets. */
-    belts: [
-      { terrain: T.STORM, x: 248, y: 470, w: 130, h: 2 },
-      { terrain: T.WHITEOUT, x: 350, y: 24, w: 2, h: 92 }
-    ],
-  };
+  /* Overworld size. The land itself is drawn in world.js. */
+  LH.WORLD = { w: 280, h: 286 };
 
-  /* Towns list above is documentation for world.js; the actual layouts live there
-     so coordinates stay next to the tile math. This array is the contract. */
-
-  LH.regionAt = function (x, y) {
-    const C = LH.WORLD.clearings;
-    for (let i = 0; i < C.length; i++) {
-      const c = C[i];
-      if (x >= c.x && y >= c.y && x < c.x + c.w && y < c.y + c.h) return c.id;
-    }
-    if (y >= 428) return x < 200 ? 'marsh' : 'desert';
-    if (y >= 280) return x < 200 ? 'vale' : 'meadow';
-    if (y >= 150) return x < 220 ? 'meadow' : 'salt';
-    if (x < 140) return 'thorn';
-    if (x < 270) return 'peaks';
-    return 'frost';
-  };
+  LH.regionAt = function () { return 'vale'; };
 
   LH.countSetPreview = LH.lampsSet;
 })(typeof window !== 'undefined' ? window : globalThis);
